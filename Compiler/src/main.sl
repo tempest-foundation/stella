@@ -398,6 +398,21 @@ mod arg {
 	}
 }
 
+fn make_archive_name(arena *mut front.aosoa.NodeArena, lib_name []u8) []u8 {
+	let total usize = 3 + lib_name.len + 2;
+	let raw ?*mut u8 = front.aosoa.arena_mem.try_alloc(arena, total);
+	if raw == null {
+		return "";
+	}
+	let dst = raw cast [*]mut u8;
+	std.mem.copy(dst, "lib".ptr, 3);
+	if lib_name.len > 0 {
+		std.mem.copy((&dst[3]) cast [*]mut u8, lib_name.ptr, lib_name.len);
+	}
+	std.mem.copy((&dst[3 + lib_name.len]) cast [*]mut u8, ".a".ptr, 2);
+	dst[0..total]
+}
+
 fn link_executable(
 	arena *mut front.aosoa.NodeArena,
 	diag *mut front.log.DiagState,
@@ -420,6 +435,9 @@ fn link_executable(
 
 	let mut argv front.aosoa.ValList<?[*]u8> = front.aosoa.ValList<?[*]u8>.empty();
 	arg.append_link(arena, &argv, c_prog);
+	let mut lib_dirs std.collections.Vector<[]u8, std.mem.page.Allocator> =
+		std.collections.Vector<[]u8, std.mem.page.Allocator>.init(driver.cli.page_allocator());
+	defer lib_dirs.deinit();
 
 	if use_crt {
 		arg.append_link(arena, &argv, c"-no-pie");
@@ -488,16 +506,11 @@ fn link_executable(
 				return false;
 			}
 			let dloader [*]u8 = driver.paths.to_cstr(arena, dl_str);
-			let mut lib_dirs std.collections.Vector<[]u8, std.mem.page.Allocator> =
-				std.collections.Vector<[]u8, std.mem.page.Allocator>.init(
-					driver.cli.page_allocator()
-				);
 			driver.paths.collect.dirs.lib(arena, opts.argv0, &lib_dirs);
 			let lib_dir_slice [][]u8 = lib_dirs.as_slice();
 			for let mut li usize = 0; li < lib_dir_slice.len; li += 1 {
 				let l_arg ?[*]u8 = arg.make_prefixed(arena, "-L", lib_dir_slice[li]);
 				if l_arg == null {
-					lib_dirs.deinit();
 					return false;
 				}
 				arg.append_link(arena, &argv, l_arg);
@@ -510,14 +523,12 @@ fn link_executable(
 				}
 				let l_arg ?[*]u8 = arg.make_prefixed(arena, "-L", cfg_dir);
 				if l_arg == null {
-					lib_dirs.deinit();
 					return false;
 				}
 				arg.append_link(arena, &argv, l_arg);
 				arg.append_link(arena, &argv, c"-rpath");
 				arg.append_link(arena, &argv, driver.paths.to_cstr(arena, cfg_dir));
 			}
-			lib_dirs.deinit();
 			arg.append_link(arena, &argv, c"-dynamic-linker");
 			arg.append_link(arena, &argv, dloader);
 		}
@@ -547,8 +558,25 @@ fn link_executable(
 		arg.append_link(arena, &argv, c"-o");
 		arg.append_link(arena, &argv, c_out);
 	}
+	let use_static_libs bool = !use_crt && !std.str.eq(opts.link_mode, "dynamic");
 	let lib_slice [][]u8 = opts.libraries.as_slice();
 	for let mut i usize = 0; i < lib_slice.len; i += 1 {
+		if use_static_libs {
+			let archive_name []u8 = make_archive_name(arena, lib_slice[i]);
+			let mut archive_dir []u8 = if archive_name.len > 0 {
+				driver.paths.find_dir_with_file(arena, &rt_cfg.lib_dirs, archive_name)
+			} else {
+				""
+			};
+			if archive_dir.len == 0 && archive_name.len > 0 {
+				archive_dir = driver.paths.find_dir_with_file(arena, &lib_dirs, archive_name);
+			}
+			if archive_dir.len > 0 {
+				let archive_path []u8 = driver.paths.path.join(arena, archive_dir, archive_name);
+				arg.append_link(arena, &argv, driver.paths.to_cstr(arena, archive_path));
+				continue;
+			}
+		}
 		let lib_arg ?[*]u8 = arg.make_prefixed(arena, "-l", lib_slice[i]);
 		if lib_arg == null {
 			return false;
