@@ -17,7 +17,9 @@ pub struct RuntimeConfig {
 	/// Static runtime archive filename.
 	pub static_name []u8,
 	/// Default ELF dynamic linker path when linking dynamically.
-	pub dynamic_linker []u8
+	pub dynamic_linker []u8,
+	/// Library search directories (used for `-L` and `-rpath`).
+	pub lib_dirs std.collections.Vector<[]u8, std.mem.page.Allocator>
 }
 
 impl RuntimeConfig {
@@ -29,13 +31,17 @@ impl RuntimeConfig {
 				driver.cli.page_allocator()
 			),
 			static_name = "",
-			dynamic_linker = ""
+			dynamic_linker = "",
+			lib_dirs = std.collections.Vector<[]u8, std.mem.page.Allocator>.init(
+				driver.cli.page_allocator()
+			)
 		}
 	}
 
-	/// Releases heap storage owned by `shared_names`.
+	/// Releases heap storage owned by `shared_names` and `lib_dirs`.
 	pub fn deinit(self *mut Self) {
 		self.shared_names.deinit();
+		self.lib_dirs.deinit();
 	}
 }
 
@@ -50,6 +56,30 @@ fn dupe_to_arena(arena *mut front.aosoa.NodeArena, s []u8) []u8 {
 	let dst = raw cast [*]mut u8;
 	std.mem.copy(dst, s.ptr, s.len);
 	dst[0..s.len]
+}
+
+fn read_string_array(
+	arena *mut front.aosoa.NodeArena,
+	tbl *toml.Table,
+	key []u8,
+	out *mut std.collections.Vector<[]u8, std.mem.page.Allocator>
+) {
+	let arr = tbl.array(key);
+	if arr == null {
+		return;
+	}
+	for let mut i usize = 0; i < arr.len; i += 1 {
+		let elem = arr.at(i);
+		if elem == null {
+			continue;
+		}
+		match *elem {
+			.String(s) => {
+				let _ = out.push(dupe_to_arena(arena, s));
+			}
+			_ => {}
+		}
+	}
 }
 
 fn read_file_bytes(arena *mut front.aosoa.NodeArena, path []u8, out *mut []u8) bool {
@@ -185,20 +215,7 @@ pub fn load(
 		.Some(v) => out.dynamic_linker = dupe_to_arena(arena, v),
 		.None => {}
 	}
-	let sh_arr = rt_tbl.array("shared");
-	if sh_arr != null {
-		for let mut i usize = 0; i < sh_arr.len; i += 1 {
-			let elem = sh_arr.at(i);
-			if elem == null {
-				continue;
-			}
-			match *elem {
-				.String(s) => {
-					let _ = out.shared_names.push(dupe_to_arena(arena, s));
-				}
-				_ => {}
-			}
-		}
-	}
+	read_string_array(arena, rt_tbl, "shared", &out.shared_names);
+	read_string_array(arena, rt_tbl, "lib_dirs", &out.lib_dirs);
 	true
 }

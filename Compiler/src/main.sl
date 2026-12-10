@@ -502,6 +502,21 @@ fn link_executable(
 				}
 				arg.append_link(arena, &argv, l_arg);
 			}
+			let cfg_lib_dirs [][]u8 = rt_cfg.lib_dirs.as_slice();
+			for let mut li usize = 0; li < cfg_lib_dirs.len; li += 1 {
+				let cfg_dir []u8 = cfg_lib_dirs[li];
+				if !driver.paths.exists.dir(arena, cfg_dir) {
+					continue;
+				}
+				let l_arg ?[*]u8 = arg.make_prefixed(arena, "-L", cfg_dir);
+				if l_arg == null {
+					lib_dirs.deinit();
+					return false;
+				}
+				arg.append_link(arena, &argv, l_arg);
+				arg.append_link(arena, &argv, c"-rpath");
+				arg.append_link(arena, &argv, driver.paths.to_cstr(arena, cfg_dir));
+			}
 			lib_dirs.deinit();
 			arg.append_link(arena, &argv, c"-dynamic-linker");
 			arg.append_link(arena, &argv, dloader);
