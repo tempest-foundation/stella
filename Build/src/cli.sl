@@ -20,10 +20,10 @@ fn print_usage() {
 		"                   [--build.jobs=<N>] [--install.prefix=<path>]\n"
 	);
 	std.io.eprint!(
-		"                   [--tar.arch=<arch>] [--tar.cpu=<cpu>] [--tar.tune=<tune>]\n"
+		"                   [--tar.arch=<arch>]\n"
 	);
 	std.io.eprint!(
-		"                   [--log.verbose] [--log.dry-run] [--help]\n"
+		"                   [--log.verbose] [--log.dry-run] [--help] [-- <compiler-args>...]\n"
 	);
 }
 
@@ -40,7 +40,13 @@ pub fn main(argc usize, argv [*][*]u8) u8 {
 
 	for let mut i usize = 1; i < argc; i += 1 {
 		let arg = std.str.c.from(argv[i]);
-		if std.str.eq(arg, "--help") {
+		if std.str.eq(arg, "--") {
+			let _ = fwd.push(arg);
+			for let mut j = i + 1; j < argc; j += 1 {
+				let _ = fwd.push(std.str.c.from(argv[j]));
+			}
+			break;
+		} else if std.str.eq(arg, "--help") {
 			print_usage();
 			return 0;
 		} else if has_prefix(arg, "--build.file=") {

@@ -324,13 +324,11 @@ pub mod runner {
 			if art.triple.len > 0 {
 				let _ = argv.push(flag.join(&b.alloc, "--tar.triple=", art.triple));
 			}
-			let eff_cpu = if art.cpu.len > 0 { art.cpu } else { b.cpu };
-			if eff_cpu.len > 0 {
-				let _ = argv.push(flag.join(&b.alloc, "--tar.cpu=", eff_cpu));
+			if art.cpu.len > 0 {
+				let _ = argv.push(flag.join(&b.alloc, "--tar.cpu=", art.cpu));
 			}
-			let eff_tune = if art.tune.len > 0 { art.tune } else { b.tune };
-			if eff_tune.len > 0 {
-				let _ = argv.push(flag.join(&b.alloc, "--tar.tune=", eff_tune));
+			if art.tune.len > 0 {
+				let _ = argv.push(flag.join(&b.alloc, "--tar.tune=", art.tune));
 			}
 			if art.rt_config.len > 0 {
 				let _ = argv.push(flag.join(&b.alloc, "--rt.config=", art.rt_config));
@@ -348,6 +346,10 @@ pub mod runner {
 			let extras = art.extra_flags.as_slice();
 			for let mut i usize = 0; i < extras.len; i += 1 {
 				let _ = argv.push(extras[i]);
+			}
+			let cli_extras = b.compiler_args.as_slice();
+			for let mut i usize = 0; i < cli_extras.len; i += 1 {
+				let _ = argv.push(cli_extras[i]);
 			}
 		}
 

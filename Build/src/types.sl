@@ -143,10 +143,6 @@ pub struct Builder {
 	pub command []u8,
 	/// Target architecture (`x86_64`, `aarch64`, `riscv64`).
 	pub arch []u8,
-	/// Default target CPU (`--tar.cpu=...`) when an artifact leaves `cpu` empty.
-	pub cpu []u8,
-	/// Default target tune CPU (`--tar.tune=...`) when an artifact leaves `tune` empty.
-	pub tune []u8,
 	/// Maximum parallel compile jobs (defaults to host CPU count).
 	pub jobs usize,
 	/// Print executed commands.
@@ -161,6 +157,8 @@ pub struct Builder {
 	pub tests std.collections.Vector<*mut CommandStep, std.mem.page.Allocator>,
 	/// Registered install items.
 	pub installs std.collections.Vector<InstallItem, std.mem.page.Allocator>,
+	/// Extra raw arguments passed to `stellac` after `--`.
+	pub compiler_args std.collections.Vector<[]u8, std.mem.page.Allocator>,
 	/// Completed build steps for progress reporting.
 	pub step_done usize,
 	/// Total build steps for progress reporting.
@@ -180,8 +178,6 @@ impl Builder {
 			lld = "ld.lld",
 			command = "build",
 			arch = build.fs.host_arch(),
-			cpu = "",
-			tune = "",
 			jobs = build.fs.cpu_count(),
 			verbose = false,
 			dry_run = false,
@@ -189,12 +185,20 @@ impl Builder {
 			steps = std.collections.Vector<*mut CommandStep, std.mem.page.Allocator>.init(&alloc),
 			tests = std.collections.Vector<*mut CommandStep, std.mem.page.Allocator>.init(&alloc),
 			installs = std.collections.Vector<InstallItem, std.mem.page.Allocator>.init(&alloc),
+			compiler_args = std.collections.Vector<[]u8, std.mem.page.Allocator>.init(&alloc),
 			step_done = 0,
 			step_total = 0
 		};
+		let mut passthrough = false;
 		for let mut i usize = 1; i < argc; i += 1 {
 			let arg = std.str.c.from(argv[i]);
-			if std.str.eq(arg, "--log.verbose") {
+			if passthrough {
+				let _ = b.compiler_args.push(arg);
+				continue;
+			}
+			if std.str.eq(arg, "--") {
+				passthrough = true;
+			} else if std.str.eq(arg, "--log.verbose") {
 				b.verbose = true;
 			} else if std.str.eq(arg, "--log.dry-run") {
 				b.dry_run = true;
@@ -206,10 +210,6 @@ impl Builder {
 				b.build_dir = arg[12..arg.len];
 			} else if has_prefix(arg, "--tar.arch=") {
 				b.arch = arg[11..arg.len];
-			} else if has_prefix(arg, "--tar.cpu=") {
-				b.cpu = arg[10..arg.len];
-			} else if has_prefix(arg, "--tar.tune=") {
-				b.tune = arg[11..arg.len];
 			} else if has_prefix(arg, "--build.jobs=") {
 				let parsed = parse_usize(arg[13..arg.len]);
 				b.jobs = if parsed > 0 { parsed } else { 1 };
@@ -248,6 +248,7 @@ impl Builder {
 		}
 		self.tests.deinit();
 		self.installs.deinit();
+		self.compiler_args.deinit();
 	}
 
 	/// Sets the default installation prefix if `--install.prefix=` was not passed.

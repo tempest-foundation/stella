@@ -54,6 +54,22 @@ pub fn main() u8 {
 	if !assert_true(std.str.eq(b2.prefix, "/opt/default"), "set_prefix") {
 		return 1;
 	}
+
+	let mut pt0 = c"stellabuild";
+	let mut pt1 = c"build";
+	let mut pt2 = c"--";
+	let mut pt3 = c"--opt.base=perf.high";
+	let mut pt4 = c"extra";
+	let mut pt_argv = [pt0, pt1, pt2, pt3, pt4];
+	let mut b3 = build.Builder.init(5, pt_argv[..].ptr);
+	defer b3.deinit();
+	let cargs = b3.compiler_args.as_slice();
+	if !assert_true(std.str.eq(b3.command, "build"), "passthrough preserves command")
+		|| !assert_true(cargs.len == 2, "compiler_args.len")
+		|| !assert_true(std.str.eq(cargs[0], "--opt.base=perf.high"), "compiler_args[0]")
+		|| !assert_true(std.str.eq(cargs[1], "extra"), "compiler_args[1]") {
+		return 1;
+	}
 	std.io.print!("all StellaBuild tests passed\n");
 	0
 }
