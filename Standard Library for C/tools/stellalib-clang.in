@@ -1,0 +1,117 @@
+#!/bin/sh
+set -e
+
+_SELF_PREFIX="$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)"
+CC="${STELLALIB_CC:-@CMAKE_C_COMPILER@}"
+INCDIR="${STELLALIB_C_INCDIR:-$_SELF_PREFIX/include/stellalib-c}"
+LIBDIR="${STELLALIB_C_LIBDIR:-$_SELF_PREFIX/lib/stellalib-c}"
+STELLA_LIBDIR="${STELLA_LIBDIR:-$_SELF_PREFIX/lib/stella}"
+ARCH="@STELLALIB_C_ARCH@"
+
+case "$ARCH" in
+	aarch64)
+		DYN_LINKER="/lib/ld-linux-aarch64.so.1"
+		;;
+	riscv64)
+		DYN_LINKER="/lib/ld-linux-riscv64-lp64d.so.1"
+		;;
+	*)
+		DYN_LINKER="/lib64/ld-linux-x86-64.so.2"
+		;;
+esac
+
+compile_only=0
+has_std=0
+shared=0
+reloc=0
+is_static=0
+
+for arg in "$@"; do
+	case "$arg" in
+		-c|-S|-E|-M|-MM|-fsyntax-only)
+			compile_only=1
+			;;
+		-std=*)
+			has_std=1
+			;;
+		-shared)
+			shared=1
+			;;
+		-r|-Wl,-r)
+			reloc=1
+			;;
+		-static)
+			is_static=1
+			;;
+	esac
+done
+
+std_flag=""
+if [ "$has_std" -eq 0 ]; then
+	std_flag="-std=c23"
+fi
+
+res_inc_flag=""
+res_dir="$("$CC" -print-resource-dir 2>/dev/null || true)"
+if [ -n "$res_dir" ] && [ -d "$res_dir/include" ]; then
+	res_inc_flag="-isystem $res_dir/include"
+fi
+
+if [ "$compile_only" -eq 1 ]; then
+	exec "$CC" \
+		$std_flag \
+		-ffreestanding \
+		-nostdinc \
+		-fno-builtin \
+		-fno-stack-protector \
+		-isystem "$INCDIR" \
+		$res_inc_flag \
+		"$@"
+fi
+
+start_obj=""
+if [ "$shared" -eq 0 ] && [ "$reloc" -eq 0 ] && [ -f "$LIBDIR/start.o" ]; then
+	start_obj="$LIBDIR/start.o"
+fi
+
+if [ "$is_static" -eq 1 ]; then
+	exec "$CC" \
+		$std_flag \
+		-ffreestanding \
+		-nostdlib \
+		-nostdinc \
+		-fno-builtin \
+		-fno-stack-protector \
+		-fuse-ld=lld \
+		-isystem "$INCDIR" \
+		$res_inc_flag \
+		$start_obj \
+		"$@" \
+		-Wl,--start-group \
+		"$LIBDIR/libstellalib_c.a" \
+		"$STELLA_LIBDIR/stellalib.a" \
+		-Wl,--end-group
+fi
+
+dyn_flags=""
+if [ "$shared" -eq 0 ] && [ "$reloc" -eq 0 ]; then
+	dyn_flags="-Wl,--dynamic-linker,$DYN_LINKER"
+fi
+
+exec "$CC" \
+	$std_flag \
+	-ffreestanding \
+	-nostdlib \
+	-nostdinc \
+	-fno-builtin \
+	-fno-stack-protector \
+	-fuse-ld=lld \
+	-isystem "$INCDIR" \
+	$res_inc_flag \
+	$dyn_flags \
+	-Wl,-rpath,"$LIBDIR" \
+	-Wl,-rpath,"$STELLA_LIBDIR" \
+	$start_obj \
+	"$@" \
+	"$LIBDIR/libstellalib_c.so" \
+	"$STELLA_LIBDIR/stellalib.so"

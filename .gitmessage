@@ -1,0 +1,33 @@
+# <component>[/<subgroup>]: <imperative summary> (max 72 chars, aim <= 50)
+#
+# Blank line between subject and body. Wrap body lines at 72 characters.
+# Explain WHY the change is made and WHAT behavior or invariant changed.
+#
+# Components:
+#   compiler   (subgroups: front, middle, back, driver, tests)
+#   stdlib     (subgroups: rt, io, mem, collections, net, str, sync, tls)
+#   stdlib-c   (Standard Library for C)
+#   build      (Build/)
+#   loader     (Loader/)
+#   bindings   (Bindings/)
+#   libs       (Libraries/)
+#   editors    (Editors/)
+#   bench      (Bench/)
+#   docs       (Documentation, README, AGENTS, License)
+#   style      (Style/)
+#   tools      (Tools/)
+#   artwork    (Artwork/)
+#   repo       (root config, .gitmessage, cross-component changes)
+#
+# Rules:
+#   - Lowercase component/subgroup; omit subgroup if whole-component
+#   - Imperative mood, lowercase after ': ', no trailing period
+#   - No Conventional Commits prefixes (no feat:, fix:, chore:, etc.)
+#   - Required trailer: Signed-off-by: Full Name <email> (DCO 1.1, git commit -s)
+#   - Optional trailers (Closes: #123, Co-authored-by: ...) in the trailer block
+#
+# Examples:
+#   compiler/back: fix stack alignment for variadic calls
+#   stdlib/collections: add Vec.reserve_exact
+#   build: support passing extra linker flags
+#   repo: add git commit message template

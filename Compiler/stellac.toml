@@ -1,0 +1,5 @@
+[runtime.stella]
+entry = "std/rt/start.sl"
+shared = ["stellalib.so", "stellalib.so.0"]
+static = "stellalib.a"
+dynamic_linker = "/usr/local/lib/stella/ld-stella-x86_64.so"

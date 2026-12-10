@@ -1,0 +1,12 @@
+id = "stella"
+name = "Stella"
+version = "0.1.0"
+schema_version = 1
+description = "Syntax highlighting and language support for the Stella programming language."
+repository = "https://codeberg.org/TempestFoundation/stellamate.git"
+authors = ["Tempest Foundation"]
+languages = ["languages/stella"]
+
+[grammars.stella]
+repository = "git://127.0.0.1/stella.git"
+rev = "b7528922816a708b9be74883431da2e0c0e05f88"

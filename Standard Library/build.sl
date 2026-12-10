@@ -1,0 +1,132 @@
+import "build/build.sl";
+import "std/collections.sl";
+import "std/io.sl";
+import "std/mem.sl";
+import "std/str.sl";
+
+fn has_prefix(s []u8, prefix []u8) bool {
+	s.len >= prefix.len && std.str.eq(s[0..prefix.len], prefix)
+}
+
+fn triple_for_arch(arch []u8) []u8 {
+	if std.str.eq(arch, "aarch64") {
+		return "aarch64-linux-gnu";
+	} else if std.str.eq(arch, "riscv64") {
+		return "riscv64-linux-gnu";
+	}
+	"x86_64-linux-gnu"
+}
+
+fn configure_std_lib(
+	art *mut build.Artifact,
+	srcs [][]u8,
+	inc_dir []u8,
+	triple []u8
+) {
+	for let mut i usize = 0; i < srcs.len; i += 1 {
+		art.source(srcs[i]);
+	}
+	art.opt = .PerfHigh;
+	art.lto = .Full;
+	art.function_sections = true;
+	art.no_auto_include = true;
+	art.triple = triple;
+	art.interface_base = "src";
+	art.include(inc_dir);
+}
+
+/// Build script entry point for Standard-Library.
+pub fn main(argc usize, argv [*][*]u8) u8 {
+	let mut b = build.Builder.init(argc, argv);
+	defer b.deinit();
+
+	let arch = b.arch;
+	let triple = triple_for_arch(arch);
+	let inc_dir = build.fs.path.join(&b.alloc, b.build_dir, "include");
+	let std_inc = build.fs.path.join(&b.alloc, inc_dir, "std");
+	let iface_dir = build.fs.path.join(&b.alloc, b.build_dir, "interface");
+	let _ = build.fs.dir.ensure(&b.alloc, std_inc);
+
+	match std.io.dir.open(c"src") {
+		.Ok(mut handle) => {
+			let mut name_buf [512]u8;
+			for {
+				let mut ent std.io.dir.Entry;
+				let code = std.io.dir.next(
+					&handle,
+					(&name_buf[0]) cast [*]mut u8,
+					512,
+					&ent
+				);
+				if code != .Success || ent.name_length == 0 {
+					break;
+				}
+				let ename = build.fs.path.dupe(&b.alloc, name_buf[0..ent.name_length]);
+				if std.str.eq(ename, ".") || std.str.eq(ename, "..")
+					|| std.str.eq(ename, "arch") {
+					continue;
+				}
+				let target = build.fs.path.join(&b.alloc, "../../../src", ename);
+				let link_p = build.fs.path.join(&b.alloc, std_inc, ename);
+				let _ = build.fs.file.symlink(&b.alloc, target, link_p);
+
+				let iface_src = build.fs.path.join(&b.alloc, iface_dir, ename);
+				let dst_rel = build.fs.path.join(&b.alloc, "share/stella/std", ename);
+				if ent.kind == .Directory {
+					build.install.dir(&b, iface_src, dst_rel, ".sl");
+				} else if build.fs.path.ends_with(ename, ".sl") {
+					build.install.file(&b, iface_src, dst_rel);
+				}
+			}
+			let _ = handle.close();
+		}
+		.Err(_) => {
+			std.io.eprint!("stellabuild: failed to open src/\n");
+			return 1;
+		}
+	}
+
+	let arch_target = build.fs.path.join(&b.alloc, "../../../src/arch", arch);
+	let arch_link = build.fs.path.join(&b.alloc, std_inc, "arch");
+	let _ = build.fs.file.symlink(&b.alloc, arch_target, arch_link);
+	let rt_target = build.fs.path.join(&b.alloc, "../../../rt", arch);
+	let _ = build.fs.file.symlink(&b.alloc, rt_target, build.fs.path.join(&b.alloc, std_inc, "rt"));
+
+	let mut all_sl = std.collections.Vector<[]u8, std.mem.page.Allocator>.init(&b.alloc);
+	defer all_sl.deinit();
+	let _ = build.fs.dir.glob(&b.alloc, "src", ".sl", &all_sl);
+
+	let mut srcs = std.collections.Vector<[]u8, std.mem.page.Allocator>.init(&b.alloc);
+	defer srcs.deinit();
+	let arch_prefix = build.fs.path.join(&b.alloc, "src/arch", arch);
+	let all_slice = all_sl.as_slice();
+	for let mut i usize = 0; i < all_slice.len; i += 1 {
+		let s = all_slice[i];
+		if !has_prefix(s, "src/arch/") || has_prefix(s, arch_prefix) {
+			let _ = srcs.push(s);
+		}
+	}
+
+	let src_slice = srcs.as_slice();
+	let static_lib = build.add.lib.archive(&b, "stellalib.a");
+	configure_std_lib(static_lib, src_slice, inc_dir, triple);
+	static_lib.interface_dir = iface_dir;
+	static_lib.interface_base = "src";
+
+	let shared_lib = build.add.lib.shared(&b, "stellalib.so.0");
+	configure_std_lib(shared_lib, src_slice, inc_dir, triple);
+	shared_lib.soname = "stellalib.so.0";
+
+	let iface_arch = build.fs.path.join(
+		&b.alloc,
+		iface_dir,
+		build.fs.path.join(&b.alloc, "arch", arch)
+	);
+	build.install.dir(&b, iface_arch, "share/stella/std/arch", ".sl");
+	build.install.dir(&b, build.fs.path.join(&b.alloc, "rt", arch), "share/stella/std/rt", ".sl");
+	build.install.artifact(&b, static_lib, "lib/stella");
+	build.install.artifact(&b, shared_lib, "lib/stella");
+	build.install.symlink(&b, "stellalib.so.0", "lib/stella/stellalib.so");
+
+	build.run(&b)
+}

@@ -1,0 +1,23 @@
+{
+  "name": "tree-sitter-stella",
+  "version": "0.1.0",
+  "description": "Stella grammar for tree-sitter",
+  "main": "bindings/node",
+  "keywords": [
+    "parser",
+    "lexer",
+    "tree-sitter",
+    "stella"
+  ],
+  "author": "Tempest Foundation",
+  "license": "GPL-3.0-or-later",
+  "tree-sitter": [
+    {
+      "scope": "source.stella",
+      "file-types": [
+        "sl"
+      ],
+      "highlights": "queries/highlights.scm"
+    }
+  ]
+}

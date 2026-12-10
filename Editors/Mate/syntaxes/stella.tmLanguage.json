@@ -1,0 +1,542 @@
+{
+  "name": "Stella",
+  "scopeName": "source.stella",
+  "fileTypes": [
+    "sl"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#attributes"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#builtins"
+    },
+    {
+      "include": "#flag-refs"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#namespaces"
+    },
+    {
+      "include": "#calls"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.stella",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.begin.stella"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.end.stella"
+            }
+          }
+        },
+        {
+          "name": "comment.line.double-slash.stella",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.stella",
+          "begin": "c?\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.stella"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.stella"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.stella",
+              "match": "\\\\(?:x[0-9A-Fa-f]{1,2}|.)"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.stella",
+          "begin": "'",
+          "end": "'",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.stella"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.stella"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.stella",
+              "match": "\\\\(?:x[0-9A-Fa-f]{1,2}|.)"
+            }
+          ]
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "name": "meta.annotation.stella",
+          "begin": "\\$\\[",
+          "end": "\\]",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.annotation.begin.stella"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.annotation.end.stella"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#strings"
+            },
+            {
+              "include": "#numbers"
+            },
+            {
+              "name": "keyword.operator.logical.not.stella",
+              "match": "!"
+            },
+            {
+              "name": "entity.name.tag.attribute.stella",
+              "match": "\\b(?:diag\\.discard|fn\\.(?:abi|naked|pure|tail)|link\\.(?:name|section|used)|mem\\.(?:alias|align|layout|repr)|opt\\.inline|rt\\.sanitize)\\b"
+            },
+            {
+              "name": "variable.other.attribute.stella",
+              "match": "\\b[A-Za-z_]\\w*\\b"
+            },
+            {
+              "name": "punctuation.separator.annotation.stella",
+              "match": "[,()]"
+            }
+          ]
+        },
+        {
+          "name": "meta.annotation.stella",
+          "begin": "(\\$)(!)?([A-Za-z_]\\w*)(\\()",
+          "end": "\\)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.annotation.begin.stella"
+            },
+            "2": {
+              "name": "keyword.operator.logical.not.stella"
+            },
+            "3": {
+              "name": "entity.name.tag.attribute.stella"
+            },
+            "4": {
+              "name": "punctuation.separator.annotation.stella"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.separator.annotation.stella"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#strings"
+            },
+            {
+              "include": "#numbers"
+            },
+            {
+              "name": "variable.other.attribute.stella",
+              "match": "\\b[A-Za-z_]\\w*\\b"
+            },
+            {
+              "name": "punctuation.separator.annotation.stella",
+              "match": ","
+            }
+          ]
+        },
+        {
+          "name": "meta.annotation.stella",
+          "match": "(\\$)(!)?([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.annotation.begin.stella"
+            },
+            "2": {
+              "name": "keyword.operator.logical.not.stella"
+            },
+            "3": {
+              "name": "entity.name.tag.attribute.stella"
+            }
+          }
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+((?:[A-Za-z_]\\w*\\.)*[A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.stella"
+            },
+            "2": {
+              "name": "entity.name.function.stella"
+            }
+          }
+        },
+        {
+          "match": "\\b(macro)\\s+((?:[A-Za-z_]\\w*\\.)*[A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.stella"
+            },
+            "2": {
+              "name": "entity.name.function.stella"
+            }
+          }
+        },
+        {
+          "match": "\\b(mod)\\s+((?:[A-Za-z_]\\w*\\.)*[A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.module.stella"
+            },
+            "2": {
+              "name": "entity.name.namespace.stella"
+            }
+          }
+        },
+        {
+          "match": "\\b(struct|union|enum)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.stella"
+            },
+            "2": {
+              "name": "entity.name.type.stella"
+            }
+          }
+        },
+        {
+          "match": "\\b(trait)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.stella"
+            },
+            "2": {
+              "name": "entity.name.type.stella"
+            }
+          }
+        },
+        {
+          "match": "\\b(impl)(?:\\s*<[^>\\r\\n]*>)?\\s+((?:[A-Za-z_]\\w*\\.)*[A-Za-z_]\\w*)\\s+(for)\\s+((?:[A-Za-z_]\\w*\\.)*[A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.stella"
+            },
+            "2": {
+              "name": "entity.name.type.stella"
+            },
+            "3": {
+              "name": "keyword.other.stella"
+            },
+            "4": {
+              "name": "entity.name.type.stella"
+            }
+          }
+        },
+        {
+          "match": "\\b(impl)(?:\\s*<[^>\\r\\n]*>)?\\s+((?:[A-Za-z_]\\w*\\.)*[A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.stella"
+            },
+            "2": {
+              "name": "entity.name.type.stella"
+            }
+          }
+        },
+        {
+          "match": "\\b(import)\\s+((?:[A-Za-z_]\\w*\\.)*[A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.stella"
+            },
+            "2": {
+              "name": "entity.name.namespace.stella"
+            }
+          }
+        },
+        {
+          "match": "\\b(const)\\s+(if|for)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.stella"
+            },
+            "2": {
+              "name": "keyword.control.stella"
+            }
+          }
+        },
+        {
+          "match": "\\bconst\\b(?=\\s*\\{)",
+          "name": "keyword.control.stella"
+        },
+        {
+          "match": "\\b(const)\\s+(let)\\s+([A-Za-z_]\\w*)(?:\\s*<[^>\\r\\n]*>)?\\s+(type)\\s*(?==)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.stella"
+            },
+            "2": {
+              "name": "storage.modifier.stella"
+            },
+            "3": {
+              "name": "entity.name.type.stella"
+            },
+            "4": {
+              "name": "storage.type.stella"
+            }
+          }
+        },
+        {
+          "match": "\\b(const)\\s+(let)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.stella"
+            },
+            "2": {
+              "name": "storage.modifier.stella"
+            },
+            "3": {
+              "name": "variable.other.constant.stella"
+            }
+          }
+        },
+        {
+          "match": "\\b(let(?:\\s+(?:static|thread_local|mut))*)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.stella"
+            },
+            "2": {
+              "name": "variable.other.definition.stella"
+            }
+          }
+        },
+        {
+          "name": "storage.modifier.stella",
+          "match": "\\b(?:pub|export|extern)\\b"
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "match": "(@(?:of|va|src|syn|diag|rt))(\\.)([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "support.variable.builtin.stella"
+            },
+            "2": {
+              "name": "punctuation.accessor.stella"
+            },
+            "3": {
+              "name": "support.function.builtin.stella"
+            }
+          }
+        },
+        {
+          "name": "support.variable.builtin.stella",
+          "match": "@(?:of|va|src|syn|diag|rt)\\b"
+        }
+      ]
+    },
+    "flag-refs": {
+      "name": "variable.other.flag.stella",
+      "match": "#[A-Za-z_]\\w*(?:\\.[A-Za-z0-9_]+)*"
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.stella",
+          "match": "\\b(?:0[xX][0-9A-Fa-f](?:_?[0-9A-Fa-f])*(?:\\.[0-9A-Fa-f](?:_?[0-9A-Fa-f])*)?[pP][+-]?[0-9](?:_?[0-9])*|[0-9](?:_?[0-9])*(?:\\.[0-9](?:_?[0-9])*)?[eE][+-]?[0-9](?:_?[0-9])*|[0-9](?:_?[0-9])*\\.[0-9](?:_?[0-9])*)(?:~?[fF]?|[fF]?~?)(?:\\b|~)|\\b[0-9](?:_?[0-9])*(?:[fF]~?|~[fF]?)"
+        },
+        {
+          "name": "constant.numeric.integer.stella",
+          "match": "\\b(?:0[xX][0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0[bB][01](?:_?[01])*|[0-9](?:_?[0-9])*)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.stella",
+          "match": "\\b(?:true|false|null)\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.stella",
+          "match": "\\b(?:if|else|for|return|unreachable|break|continue|defer|match)\\b"
+        },
+        {
+          "name": "keyword.control.stella",
+          "match": "\\bimport\\b"
+        },
+        {
+          "match": "\\b(?:pub|export|extern|const|let|mut|static|thread_local)\\b",
+          "name": "storage.modifier.stella"
+        },
+        {
+          "name": "storage.type.stella",
+          "match": "\\b(?:fn|macro|mod|struct|union|enum|trait)\\b"
+        },
+        {
+          "name": "keyword.other.stella",
+          "match": "\\b(?:asm|volatile|cast|bitcast|mutcast|impl)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "variable.language.this.stella",
+          "match": "\\bSelf\\b"
+        },
+        {
+          "name": "support.type.builtin.stella",
+          "match": "\\b(?:type|opaque|never|bool|f16|f32|f64|usize|isize|u[1-9][0-9]*|i[1-9][0-9]*)\\b"
+        },
+        {
+          "name": "support.type.generic.stella",
+          "match": "\\b(?:u|i|f)\\b"
+        },
+        {
+          "name": "storage.type.function.stella",
+          "match": "\\bfn(?=\\s*\\()"
+        }
+      ]
+    },
+    "namespaces": {
+      "patterns": [
+        {
+          "name": "variable.namespace.stella",
+          "match": "\\b[A-Za-z_]\\w*(?=\\.)"
+        }
+      ]
+    },
+    "calls": {
+      "patterns": [
+        {
+          "match": "(?<=\\.)([A-Za-z_]\\w*)(?:\\s*(!))?(?=\\s*(?:<[^>\\r\\n]*>)?\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.member.stella"
+            },
+            "2": {
+              "name": "entity.name.function.member.stella"
+            }
+          }
+        },
+        {
+          "match": "(\\b[A-Za-z_]\\w*)(?:\\s*(!))?(?=\\s*(?:<[^>\\r\\n]*>)?\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.call.stella"
+            },
+            "2": {
+              "name": "entity.name.function.call.stella"
+            }
+          }
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.stella",
+          "match": "(?:<<=|>>=|\\+%=|-%=|\\*%=|\\+\\|=|-\\|=|\\*\\|=|\\+%|-%|\\*%|\\+\\||-\\||\\*\\||=>|->|==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|<<|>>|[+\\-*/%&|^<>]=?|=|!|~)"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.variadic.stella",
+          "match": "\\.\\.\\."
+        },
+        {
+          "name": "keyword.operator.range.stella",
+          "match": "\\.\\."
+        },
+        {
+          "name": "punctuation.accessor.stella",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.terminator.stella",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.separator.stella",
+          "match": ",|:"
+        },
+        {
+          "name": "punctuation.bracket.stella",
+          "match": "[{}()\\[\\]]"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "name": "stellamate",
+  "displayName": "StellaMate",
+  "description": "Syntax highlighting for the Stella programming language.",
+  "version": "0.1.0",
+  "publisher": "stellamate",
+  "repository": {
+	  "type": "git",
+	  "url": "https://codeberg.org/TempestFoundation/stellamate.git"
+  },
+  "vsce": {
+    "baseContentUrl": "https://codeberg.org/TempestFoundation/stellamate/src/branch/main",
+    "baseImagesUrl": "https://codeberg.org/TempestFoundation/stellamate/raw/branch/main"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "stella",
+        "aliases": [
+          "Stella",
+          "stella"
+        ],
+        "extensions": [
+          ".sl"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "stella",
+        "scopeName": "source.stella",
+        "path": "./syntaxes/stella.tmLanguage.json"
+      }
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+name = "xorshift"
+description = "Xorshift64 with a wrapping 64-bit accumulator"
+files = ["Examples/main.sl", "Examples/main.c"]
+arguments = []
+expected_stdout = "17595300393279283090\n"
+warmups = 2
+repetitions = 7
+timeout_seconds = 60
+
+[inputs]
+seed = 88172645463325252
+iterations = 500000000
+shifts = [13, 7, 17]
+multiplier = "0x2545F4914F6CDD1D"
+
+[implementations.stella]
+build = ["stellac", "Examples/main.sl", "--opt.base=perf.high", "--tar.cpu=native", "--build.output={exe}"]
+
+[implementations.gcc]
+build = ["gcc", "-std=c17", "-O3", "-march=native", "-funroll-loops", "Examples/main.c", "-o", "{exe}"]
+version = ["--version"]
+
+[implementations.clang]
+build = ["clang", "-std=c17", "-O3", "-march=native", "-funroll-loops", "Examples/main.c", "-o", "{exe}"]
+version = ["--version"]

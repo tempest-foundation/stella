@@ -1,0 +1,1674 @@
+#!/bin/sh
+set -eu
+
+compiler=$1
+work_dir=$2
+std_include="--src.include=$3"
+
+mkdir -p "$work_dir"
+
+cat > "$work_dir/prog.sl" << 'EOF'
+struct Pair {
+	pub a i32,
+	pub b i32,
+}
+
+const let BASE i32 = 10;
+
+fn sum_pair(p Pair) i32 {
+	return p.a + p.b;
+}
+
+pub fn main() u8 {
+	let mut p Pair = .{ a = BASE, b = 12 };
+	let mut acc i32 = sum_pair(p);
+	for let mut i i32 = 0; i < 4; i += 1 {
+		if i == 2 {
+			continue;
+		}
+		acc += i;
+	}
+	// acc = 10 + 12 + 0 + 1 + 3 = 26
+	let ptr *mut i32 = &p.a;
+	*ptr = acc;
+	return p.a cast u8;
+}
+EOF
+
+# 1. Emit LLVM IR
+"$compiler" "$work_dir/prog.sl" --emit.ir "--build.output=$work_dir/prog.ll"
+grep -Fq 'define ' "$work_dir/prog.ll"
+grep -Fq 'st$main()' "$work_dir/prog.ll"
+
+# 2. Emit object file
+"$compiler" "$work_dir/prog.sl" --build.compile-only "--build.output=$work_dir/prog.o"
+test -s "$work_dir/prog.o"
+
+# 3. Compile and link executable, then run and verify exit code 26
+"$compiler" "$work_dir/prog.sl" "--build.output=$work_dir/prog_bin"
+set +e
+"$work_dir/prog_bin"
+rc=$?
+set -e
+if [ "$rc" -ne 26 ]; then
+	echo "expected exit code 26, got $rc" >&2
+	exit 1
+fi
+
+# 4. Default trait methods with optional override
+cat > "$work_dir/trait_default.sl" << 'EOF'
+trait Counter {
+	fn base(self *Self) i32;
+	fn bonus(self *Self) i32 {
+		return self.base() + 5;
+	}
+}
+
+struct A {
+	pub v i32
+}
+
+struct B {
+	pub v i32
+}
+
+impl Counter for A {
+	fn base(self *Self) i32 {
+		return self.v;
+	}
+}
+
+impl Counter for B {
+	fn base(self *Self) i32 {
+		return self.v;
+	}
+	fn bonus(self *Self) i32 {
+		return self.base() + 20;
+	}
+}
+
+struct Box<T> {
+	pub item T
+}
+
+impl<T> Counter for Box<T> {
+	fn base(self *Self) i32 {
+		return 3;
+	}
+}
+
+pub fn main() u8 {
+	let a A = .{ v = 10 };
+	let b B = .{ v = 10 };
+	let bx Box<i32> = .{ item = 99 };
+	// a.bonus() = 15, b.bonus() = 30, bx.bonus() = 8 -> 53
+	return (a.bonus() + b.bonus() + bx.bonus()) cast u8;
+}
+EOF
+
+"$compiler" "$work_dir/trait_default.sl" "--build.output=$work_dir/trait_default_bin"
+set +e
+"$work_dir/trait_default_bin"
+rc=$?
+set -e
+if [ "$rc" -ne 53 ]; then
+	echo "expected exit code 53, got $rc" >&2
+	exit 1
+fi
+
+# 5. Redesign features end-to-end: Type{}, .{}, tail exprs, mutcast, [*]u8, local inference, optional -> void
+cat > "$work_dir/redesign.sl" << 'EOF'
+struct Vec2 {
+	pub x i32,
+	pub y i32
+}
+
+enum Op {
+	Add(i32, i32),
+	Val(i32)
+}
+
+fn bump(p *mut i32, delta i32) {
+	*p += delta;
+}
+
+fn eval_op(op Op) i32 {
+	match op {
+		.Add(a, b) => a + b,
+		.Val(v) => v,
+	}
+}
+
+fn pick<A, B>(a A, b B) B {
+	let _ = a;
+	b
+}
+
+pub fn main() u8 {
+	let v = Vec2 { x = 10, y = 20 };
+	let w Vec2 = .{ x = 1, y = 2 };
+	let sum = {
+		let base = v.x + v.y;
+		if base > 20 { base + w.x } else { 0 }
+	};
+	let cp *i32 = &sum;
+	let mut total = eval_op(Op.Add(sum, w.y));
+	let mp *mut i32 = cp mutcast;
+	bump(mp, 4);
+	total += sum;
+	let cs [*]u8 = c"AB";
+	let c0 i32 = cs[0] cast _;
+	let b0 u32 = c0 bitcast _;
+	let p_inf *mut _ = &total;
+	let picked i32 = pick<i32, _>(1 cast i32, *p_inf);
+	// sum = 31 + 4 = 35; eval_op = 33; total = 68; b0 = 65 -> 68 - 65 = 3
+	(picked - (b0 cast i32)) cast _
+}
+EOF
+
+"$compiler" "$work_dir/redesign.sl" "--build.output=$work_dir/redesign_bin"
+set +e
+"$work_dir/redesign_bin"
+rc=$?
+set -e
+if [ "$rc" -ne 3 ]; then
+	echo "expected exit code 3, got $rc" >&2
+	exit 1
+fi
+
+# Optional runtime bounds-checking (--rt.bounds-check, off by default)
+cat > "$work_dir/rt_bounds.sl" << 'EOF'
+pub fn add_dyn(a u8, b u8) u8 {
+	a + b
+}
+
+pub fn add_proven_safe(x u8) u8 {
+	if x < 100 {
+		return x + 50;
+	}
+	0
+}
+
+pub fn main(argc usize, _argv [*][*]u8) u8 {
+	let d u8 = (argc cast u8) +% 9;
+	let a u8 = add_dyn(d, 20);
+	let b u8 = add_proven_safe(40);
+	a + b
+}
+EOF
+
+# Off by default: should not emit llvm.trap
+"$compiler" "$work_dir/rt_bounds.sl" "--emit.ir" "--build.output=$work_dir/rt_bounds_default.ll"
+if grep -q "llvm.trap" "$work_dir/rt_bounds_default.ll"; then
+	echo "expected no llvm.trap by default" >&2
+	exit 1
+fi
+
+# Enabled with --rt.bounds-check: emits llvm.sadd.with.overflow.i8 and llvm.trap for add_dyn
+"$compiler" "$work_dir/rt_bounds.sl" "--rt.bounds-check" "--emit.ir" "--build.output=$work_dir/rt_bounds_on.ll"
+if ! grep -q "llvm.sadd.with.overflow.i8\|llvm.uadd.with.overflow.i8" "$work_dir/rt_bounds_on.ll"; then
+	echo "expected overflow intrinsic with --rt.bounds-check" >&2
+	exit 1
+fi
+if ! grep -q "llvm.trap" "$work_dir/rt_bounds_on.ll"; then
+	echo "expected llvm.trap with --rt.bounds-check" >&2
+	exit 1
+fi
+
+"$compiler" "$work_dir/rt_bounds.sl" "--rt.bounds-check" "--build.output=$work_dir/rt_bounds_bin"
+set +e
+"$work_dir/rt_bounds_bin"
+rc=$?
+set -e
+if [ "$rc" -ne 120 ]; then
+	echo "expected exit code 120, got $rc" >&2
+	exit 1
+fi
+# Passing 240+ args makes d = 241..250 -> d + 20 overflows u8 -> runtime llvm.trap!
+set +e
+"$work_dir/rt_bounds_bin" $(seq 1 240)
+rc_trap=$?
+set -e
+if [ "$rc_trap" -eq 0 ]; then
+	echo "expected runtime trap on u8 overflow with --rt.bounds-check" >&2
+	exit 1
+fi
+
+# Runtime array/slice bounds check with --rt.bounds-check
+cat > "$work_dir/rt_arr_bounds.sl" << 'EOF'
+pub fn get_elem(arr *[4]i32, i usize) i32 {
+	(*arr)[i]
+}
+
+pub fn main(argc usize, _argv [*][*]u8) u8 {
+	let arr [4]i32 = [10, 20, 30, 40];
+	get_elem(&arr, argc - 1) cast u8
+}
+EOF
+
+"$compiler" "$work_dir/rt_arr_bounds.sl" "--rt.bounds-check" "--build.output=$work_dir/rt_arr_bin"
+set +e
+"$work_dir/rt_arr_bin" a
+rc_ok=$?
+"$work_dir/rt_arr_bin" a b c d e
+rc_oob=$?
+set -e
+if [ "$rc_ok" -ne 20 ]; then
+	echo "expected exit code 20 for in-bounds arr[1], got $rc_ok" >&2
+	exit 1
+fi
+if [ "$rc_oob" -eq 0 ]; then
+	echo "expected runtime trap on out-of-bounds arr[5] with --rt.bounds-check" >&2
+	exit 1
+fi
+
+# `pub` vs `export` linkage, visibility, and calling convention
+cat > "$work_dir/pub_vs_export.sl" << 'EOF'
+pub fn pub_only(x i32) i32 {
+	return x + 1;
+}
+
+export fn exp_stella(x i32) i32 {
+	return x + 2;
+}
+
+$fn.abi(c)
+export fn exp_c(x i32) i32 {
+	return x + 3;
+}
+
+pub fn main() u8 {
+	return pub_only(1) cast u8;
+}
+EOF
+
+"$compiler" "$work_dir/pub_vs_export.sl" "--emit.ir" "--build.output=$work_dir/pub_vs_export.ll"
+if ! grep -Eq "define hidden fastcc (noundef )?i32 @.*pub_only" "$work_dir/pub_vs_export.ll"; then
+	echo "expected pub_only to have hidden fastcc in --emit.ir" >&2
+	exit 1
+fi
+if ! grep -Eq "define fastcc (noundef )?i32 @.*exp_stella" "$work_dir/pub_vs_export.ll"; then
+	echo "expected exp_stella to have default-visibility external fastcc in --emit.ir" >&2
+	exit 1
+fi
+if ! grep -Eq "define (noundef )?i32 @.*exp_c" "$work_dir/pub_vs_export.ll"; then
+	echo "expected exp_c to have default-visibility C ABI in --emit.ir" >&2
+	exit 1
+fi
+
+# --opt.base variants
+for mode in none perf.low perf.medium perf.high size.compact size.minimal; do
+	"$compiler" "$work_dir/pub_vs_export.sl" "--opt.base=$mode" "--build.output=$work_dir/opt_$mode"
+	set +e
+	"$work_dir/opt_$mode"
+	rc=$?
+	set -e
+	if [ "$rc" -ne 2 ]; then
+		echo "expected exit code 2 for --opt.base=$mode, got $rc" >&2
+		exit 1
+	fi
+done
+
+# @of.name.type and @of.name.tag
+cat > "$work_dir/of_name.sl" << 'EOF'
+import "std/str.sl";
+
+struct Box<T> {
+	pub val T,
+}
+
+enum Color u8 {
+	Red,
+	Green = 5,
+	Blue,
+}
+
+enum Value {
+	None,
+	Int(i32),
+}
+
+fn type_name<T>() []u8 {
+	@of.name.type(T)
+}
+
+fn pick_color(flag bool) Color {
+	if flag { Color.Green } else { Color.Blue }
+}
+
+fn pick_val(flag bool) Value {
+	if flag { Value.Int(42) } else { Value.None }
+}
+
+pub fn main() u8 {
+	let x i32 = 10;
+	if !std.str.eq(@of.name.type(i32), "i32") {
+		return 1;
+	}
+	if !std.str.eq(@of.name.type([]u8), "[]u8") {
+		return 2;
+	}
+	if !std.str.eq(@of.name.type([4]u8), "[4]u8") {
+		return 3;
+	}
+	if !std.str.eq(@of.name.type(x), "i32") {
+		return 4;
+	}
+	if !std.str.eq(type_name<Color>(), "Color") {
+		return 5;
+	}
+	if !std.str.eq(@of.name.type(Box<i32>), "Box<i32>") {
+		return 6;
+	}
+	let c Color = pick_color(true);
+	if !std.str.eq(@of.name.tag(c), "Green") {
+		return 7;
+	}
+	let c2 Color = pick_color(false);
+	if !std.str.eq(@of.name.tag(c2), "Blue") {
+		return 8;
+	}
+	let v Value = pick_val(true);
+	if !std.str.eq(@of.name.tag(v), "Int") {
+		return 9;
+	}
+	let v2 Value = pick_val(false);
+	if !std.str.eq(@of.name.tag(v2), "None") {
+		return 10;
+	}
+	return 0;
+}
+EOF
+
+"$compiler" "$work_dir/of_name.sl" "$std_include" "--build.output=$work_dir/of_name_bin"
+set +e
+"$work_dir/of_name_bin"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+	echo "expected exit code 0 for of_name test, got $rc" >&2
+	exit 1
+fi
+
+# 0..N for headers, @of.len(...), and compile-time for unrolling over ...[i]
+cat > "$work_dir/ct_for_varargs.sl" << 'EOF'
+import "std/str.sl";
+
+fn score_one<T>(x T) usize {
+	if std.str.eq(@of.name.type(T), "i32") {
+		return 10;
+	}
+	if std.str.eq(@of.name.type(T), "[]u8") {
+		return 20;
+	}
+	if std.str.eq(@of.name.type(T), "bool") {
+		return 30;
+	}
+	let _ = x;
+	return 1;
+}
+
+macro sum_varargs(acc *mut usize, ...) {
+	const for let mut i usize = 0; i < @of.len(...); i += 1 {
+		*acc += score_one(...[i]);
+	}
+}
+
+macro count_varargs(...) usize {
+	@of.len(...)
+}
+
+pub fn main() u8 {
+	if @of.len([7]u8) != 7 {
+		return 1;
+	}
+	if count_varargs!() != 0 {
+		return 2;
+	}
+	if count_varargs!(1, 2, 3) != 3 {
+		return 3;
+	}
+	let mut total usize = 0;
+	sum_varargs!(&total, 42 cast i32, "hello", true);
+	if total != 60 {
+		return 4;
+	}
+	// 0..N semicolon for: 2 inits + cond + 2 steps
+	let mut acc usize = 0;
+	for let mut i usize = 0; let mut j usize = 10; i < j; i += 1; j -= 1 {
+		acc += 1;
+	}
+	if acc != 5 {
+		return 5;
+	}
+	// 2-clause for: init; cond
+	let mut k usize = 0;
+	for let mut c usize = 0; c < 3 {
+		k += 1;
+		c += 1;
+	}
+	if k != 3 {
+		return 6;
+	}
+	return 0;
+}
+EOF
+
+"$compiler" "$work_dir/ct_for_varargs.sl" "$std_include" "--build.output=$work_dir/ct_for_varargs_bin"
+set +e
+"$work_dir/ct_for_varargs_bin"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+	echo "expected exit code 0 for ct_for_varargs test, got $rc" >&2
+	exit 1
+fi
+
+# Selected module imports, value blocks, and per-instantiation expansion.
+cat > "$work_dir/explicit_const_dep.sl" << 'EOF'
+mod explicit_const_dep;
+
+const if #feature {
+	/// Returns the offset supplied by the selected dependency.
+	pub fn offset() usize {
+		3
+	}
+} else {
+	import "./absent_dep.sl";
+}
+EOF
+
+cat > "$work_dir/explicit_const.sl" << 'EOF'
+const let ENABLED bool = const {
+	let feature bool = #feature;
+	if true {
+		feature
+	} else {
+		false
+	}
+};
+const {
+	if ENABLED {
+		import "./explicit_const_dep.sl";
+
+		/// Holds the size of an element or a running total.
+		pub const let Size type = usize;
+
+		const let SELECTED bool = true;
+	} else {
+		import "./absent.sl";
+
+		const let INVALID Unknown = missing;
+	}
+}
+
+const if !SELECTED {
+	import "./also_absent.sl";
+}
+
+fn count<const N usize>() usize {
+	const if N == 0 {
+		@of.len([N]u8)
+	} else if N == 1 {
+		@of.len([N]u8)
+	} else {
+		undefined_function()
+	}
+}
+
+fn marker<const N u64>() u64 {
+	N
+}
+
+fn score<T>(value T) usize {
+	let _ = value;
+	@of.size(T)
+}
+
+macro accumulate(total *mut usize, ...) {
+	const for let mut i usize = 0; i < @of.len(...); i += 1 {
+		for let mut j usize = 0; j < 2; j += 1 {
+			if j == 0 {
+				*total = *total * 10 + score(...[i]);
+			} else {
+				*total += 1;
+			}
+		}
+	}
+}
+
+macro append_digits(total *mut usize, ...) {
+	const for let mut i usize = 0; i < @of.len(...); i += 1 {
+		*total = *total * 10 + ...[i];
+	}
+}
+
+macro forward_digits(total *mut usize, ...) {
+	const for let mut i usize = 0; i < @of.len(...); i += 1 {
+		append_digits!(total, ...[i]);
+	}
+}
+
+macro runtime_count(...) usize {
+	let mut count usize = 0;
+	for let mut i usize = 0; i < @of.len(...); i += 1 {
+		count += 1;
+	}
+	if @of.len(...) == 0 {
+		count += 3;
+	}
+	count
+}
+
+/// Checks the behavior of compile-time and runtime control flow.
+pub fn main() u8 {
+	let mut total Size = 0;
+	accumulate!(&total);
+	accumulate!(&total, 1 cast u8, 2 cast u32);
+	let value usize = const {
+		let k usize = count<0>() + count<1>();
+		if true {
+			k + explicit_const_dep.offset()
+		} else {
+			missing
+		}
+	};
+	if total != 25 || value != 4 || runtime_count!() != 3 || runtime_count!(true, 0) != 2 {
+		return 1;
+	}
+	if marker<4294967296>() != 4294967296 || marker<4294967297>() != 4294967297 {
+		return 2;
+	}
+	let mut digits usize = 0;
+	forward_digits!(&digits, 1 cast usize, 2 cast usize);
+	if digits != 12 {
+		return 3;
+	}
+	let mut sum i32 = 0;
+	const for let mut i i32 = -2; i < 1; i += 1 {
+		sum += i;
+	}
+	if sum != -3 {
+		return 4;
+	}
+	0
+}
+EOF
+
+"$compiler" "$work_dir/explicit_const.sl" --src.flag=feature "--build.output=$work_dir/explicit_const"
+"$work_dir/explicit_const"
+
+# Flag selection uses the explicit target even when the host is a different architecture and OS.
+cat > "$work_dir/target_const.sl" << 'EOF'
+const if #os.windows && #arch.aarch64 && #bits.64 {
+	/// Reports whether the expected target was selected.
+	pub export fn target_ok() bool {
+		true
+	}
+} else {
+	import "./absent.sl";
+}
+EOF
+"$compiler" "$work_dir/target_const.sl" --tar.triple=aarch64-pc-windows-msvc 	--emit.ir "--build.output=$work_dir/target_const.ll"
+grep -Fq 'target_ok' "$work_dir/target_const.ll"
+
+# Dotted user flag via --src.flag=mod.flag
+cat > "$work_dir/dotted_flag.sl" << 'EOF'
+pub fn main() u8 {
+	if #my.feature && !#my.other { 0 } else { 1 }
+}
+EOF
+"$compiler" "$work_dir/dotted_flag.sl" --src.flag=my.feature "--build.output=$work_dir/dotted_flag_bin"
+"$work_dir/dotted_flag_bin"
+
+# $fn.naked attribute codegen
+cat > "$work_dir/naked_cg.sl" << 'EOF'
+$[fn.naked, fn.abi(c)]
+pub fn naked_add(a i32, b i32) i32 {
+	asm volatile {
+		"lea (%rdi,%rsi), %eax\nret"
+	};
+}
+
+$fn.naked
+pub fn naked_void() () {
+	asm volatile {
+		"ret"
+	};
+}
+
+pub fn main() u8 {
+	naked_void();
+	return naked_add(20, 22) cast u8;
+}
+EOF
+"$compiler" "$work_dir/naked_cg.sl" "--emit.ir" "--build.output=$work_dir/naked_cg.ll"
+grep -Eq "attributes #[0-9]+ = \{[^}]*naked" "$work_dir/naked_cg.ll"
+if [ "$(uname -m)" = "x86_64" ]; then
+	"$compiler" "$work_dir/naked_cg.sl" "--build.output=$work_dir/naked_cg_bin"
+	set +e
+	"$work_dir/naked_cg_bin"
+	rc=$?
+	set -e
+	if [ "$rc" -ne 42 ]; then
+		echo "expected exit code 42 for naked_cg test, got $rc" >&2
+		exit 1
+	fi
+fi
+
+# Packed layouts preserve the selected representation's field ordering.
+cat > "$work_dir/packed.sl" << 'EOF'
+$[mem.repr(c, packed), mem.layout(5, 1)]
+struct Wire {
+	tag u8,
+	value u32
+}
+
+$[mem.repr(stella, packed), mem.layout(7, 1)]
+struct Compact {
+	tag u8,
+	inner Wire,
+	check u8
+}
+
+$[mem.repr(packed), mem.layout(5, 1)]
+struct DefaultPacked {
+	tag u8,
+	value u32
+}
+
+$[mem.repr(c, packed), mem.layout(5, 1)]
+struct GenericWire<T> {
+	tag u8,
+	value T
+}
+
+$fn.abi(c)
+pub export fn exchange(value Wire) Wire {
+	if value.tag == 0 {
+		return .{ tag = 1, value = value.value };
+	}
+	.{ tag = value.tag, value = value.value + 1 }
+}
+
+$mem.repr(c, packed)
+struct RegisterPair {
+	value u32,
+	tag u8
+}
+
+$fn.abi(c)
+pub export fn exchange_register(value RegisterPair) RegisterPair {
+	.{ value = value.value + 1, tag = value.tag }
+}
+
+pub fn main() u8 {
+	let mut value Compact = .{ tag = 1, inner = .{ tag = 2, value = 3 }, check = 4 };
+	let ptr = &value.inner.value;
+	*ptr = 7;
+	let default_packed DefaultPacked = .{ tag = 1, value = 2 };
+	let generic GenericWire<u32> = .{ tag = 3, value = 4 };
+	if @of.offset(value.inner, .value) != 1 || @of.offset(value, .inner) != 1 {
+		return 1;
+	}
+	if @of.offset(default_packed, .value) != 0 || @of.offset(generic, .value) != 1 {
+		return 2;
+	}
+	if @of.size(value) != 7 || @of.align(value.inner) != 1 || value.inner.value != 7 {
+		return 3;
+	}
+	let result = exchange(value.inner);
+	if result.tag != 2 || result.value != 8 {
+		return 4;
+	}
+	let early = exchange(.{ tag = 0, value = 9 });
+	let register = exchange_register(.{ value = 10, tag = 2 });
+	if early.tag != 1 || early.value != 9 || register.tag != 2 || register.value != 11 {
+		return 5;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/packed.sl" --emit.ir "--build.output=$work_dir/packed.ll"
+grep -Eq 'sret\(<\{ i8, i32 \}>\).*byval\(<\{ i8, i32 \}>' "$work_dir/packed.ll"
+grep -Eq 'load i32, ptr .*, align 1' "$work_dir/packed.ll"
+grep -Eq 'store i32 7, ptr .*, align 1' "$work_dir/packed.ll"
+"$compiler" "$work_dir/packed.sl" "--build.output=$work_dir/packed_bin"
+"$work_dir/packed_bin"
+
+# General enum niche packing + nullable pointer flow-narrowing
+cat > "$work_dir/niche_and_nullable.sl" << 'EOF'
+import "std/str.sl";
+
+enum Maybe<T> {
+	None,
+	Some(T),
+}
+
+struct Entry {
+	pub key u64,
+	pub ptr *u8,
+}
+
+enum Bucket {
+	Empty,
+	Occupied(Entry),
+}
+
+fn read_opt_ptr(p ?*i32) i32 {
+	if p == null {
+		return -1;
+	}
+	*p
+}
+
+struct CbBox {
+	pub f fn(),
+}
+
+struct SliceBox {
+	pub s []u8,
+}
+
+enum State {
+	Idle,
+	Running,
+	Failed,
+	Done(bool),
+}
+
+pub fn main() u8 {
+	if @of.size(State) != 1 {
+		return 10;
+	}
+	let st1 State = .Running;
+	let st2 State = .Done(true);
+	match st1 {
+		.Running => {}
+		_ => return 11
+	}
+	match st2 {
+		.Done(b) => {
+			if !b {
+				return 12;
+			}
+		}
+		_ => return 13
+	}
+	let st3 State = State.Failed;
+	match st3 {
+		.Failed => {}
+		_ => return 14
+	}
+	if @of.size(Maybe<*u8>) != @of.size(usize) {
+		return 1;
+	}
+	if @of.size(Maybe<[]u8>) != @of.size(SliceBox) {
+		return 2;
+	}
+	if @of.size(Maybe<CbBox>) != @of.size(CbBox) {
+		return 3;
+	}
+	if @of.size(Bucket) != @of.size(Entry) {
+		return 4;
+	}
+	let mut x i32 = 42;
+	let p ?*i32 = &x;
+	if read_opt_ptr(p) != 42 || read_opt_ptr(null) != -1 {
+		return 5;
+	}
+	let m1 Maybe<*i32> = .Some(&x);
+	let m2 Maybe<*i32> = .None;
+	match m1 {
+		.Some(v) => {
+			if *v != 42 {
+				return 6;
+			}
+		}
+		.None => return 7
+	}
+	match m2 {
+		.Some(_) => return 8,
+		.None => {}
+	}
+	if !std.str.eq(@of.name.tag(m1), "Some") || !std.str.eq(@of.name.tag(m2), "None") {
+		return 9;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/niche_and_nullable.sl" "$std_include" "--build.output=$work_dir/niche_and_nullable_bin"
+"$work_dir/niche_and_nullable_bin"
+
+# @rt.trap() codegen: non-trapping paths succeed, trapping path aborts
+cat > "$work_dir/rt_trap.sl" << 'EOF'
+import "std/mem.sl";
+
+fn die() never {
+	@rt.trap();
+}
+
+fn read_non_null(p ?*i32) i32 {
+	if p == null {
+		die();
+	}
+	*p
+}
+
+fn pick(ok bool) i32 {
+	let v i32 = if ok { 42 } else { @rt.trap() };
+	let w i32 = if ok { 1 } else { die() };
+	v + w - 1
+}
+
+pub fn main(argc usize, _argv [*][*]u8) u8 {
+	if argc > 1 {
+		die();
+	}
+	let mut x i32 = 42;
+	if read_non_null(&x) != 42 {
+		return 1;
+	}
+	if pick(true) != 42 {
+		return 2;
+	}
+	if false {
+		let _ i32 = @rt.trap();
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/rt_trap.sl" "$std_include" "--build.output=$work_dir/rt_trap_bin"
+"$work_dir/rt_trap_bin"
+if "$work_dir/rt_trap_bin" trigger > /dev/null 2>&1; then
+	echo "expected @rt.trap() to terminate abnormally" >&2
+	exit 1
+fi
+
+# Atomic compiler builtins (@atomic.*)
+cat > "$work_dir/atomic_builtins.sl" << 'EOF'
+pub fn main() u8 {
+	let mut a u32 = 10;
+	if @atomic.load(&a) != 10 {
+		return 1;
+	}
+	@atomic.store(&a, 20, release);
+	if @atomic.load(&a, acquire) != 20 {
+		return 2;
+	}
+	if @atomic.swap(&a, 30, acq_rel) != 20 {
+		return 3;
+	}
+	if @atomic.fetch_add(&a, 5, relaxed) != 30 {
+		return 4;
+	}
+	if @atomic.fetch_sub(&a, 3) != 35 {
+		return 5;
+	}
+	if @atomic.fetch_and(&a, 0x0f) != 32 {
+		return 6;
+	}
+	if @atomic.fetch_or(&a, 0x05) != 0 {
+		return 7;
+	}
+	if @atomic.fetch_xor(&a, 0x03) != 5 {
+		return 8;
+	}
+	if @atomic.load(&a) != 6 {
+		return 9;
+	}
+	if !@atomic.cas(&a, 6, 42, acq_rel, acquire) {
+		return 10;
+	}
+	if @atomic.cas(&a, 6, 99) {
+		return 11;
+	}
+	let mut ok bool = false;
+	for !ok {
+		ok = @atomic.cas_weak(&a, 42, 77, seq_cst, relaxed);
+	}
+	if @atomic.load(&a) != 77 {
+		return 12;
+	}
+
+	let mut b u8 = 0x5a;
+	if @atomic.fetch_add(&b, 1) != 0x5a || @atomic.load(&b) != 0x5b {
+		return 13;
+	}
+
+	let mut c u16 = 1000;
+	if @atomic.fetch_sub(&c, 250) != 1000 || @atomic.load(&c) != 750 {
+		return 14;
+	}
+
+	let mut flag bool = false;
+	if @atomic.swap(&flag, true) {
+		return 15;
+	}
+	if !@atomic.load(&flag) || !@atomic.cas(&flag, true, false) || @atomic.load(&flag) {
+		return 16;
+	}
+
+	let mut x u8 = 1;
+	let mut y u8 = 2;
+	let mut p *u8 = &x;
+	if @atomic.swap(&p, &y) != &x {
+		return 17;
+	}
+	if @atomic.load(&p) != &y || !@atomic.cas(&p, &y, &x) || @atomic.load(&p) != &x {
+		return 18;
+	}
+
+	@atomic.fence();
+	@atomic.fence(acq_rel);
+	0
+}
+EOF
+"$compiler" "$work_dir/atomic_builtins.sl" "$std_include" "--build.output=$work_dir/atomic_builtins_bin"
+"$work_dir/atomic_builtins_bin"
+
+# Compile-time []u8 evaluation (.len, [i], [low..high]), const { ... } counter updates, and @diag.err in untaken const if
+cat > "$work_dir/comptime_str_and_block.sl" << 'EOF'
+import "std/str.sl";
+
+macro count_tokens(s []u8, ...) usize {
+	let mut total usize = 0;
+	const for let mut i usize = 0; let mut start usize = 0; let mut arg_i usize = 0; i < s.len; i += 1 {
+		const if s[i] == '{' {
+			const if start < i {
+				const let chunk []u8 = s[start..i];
+				total += chunk.len;
+			}
+			const if i + 1 < s.len && s[i + 1] == '}' {
+				const if arg_i >= @of.len(...) {
+					@diag.err("E_FMT_ARGS", "missing argument");
+				} else {
+					total += ...[arg_i];
+					const {
+						arg_i += 1;
+						i += 1;
+						start = i + 1;
+					}
+				}
+			} else {
+				@diag.err("E_FMT_SPEC", "invalid placeholder");
+			}
+		}
+		const if i + 1 == s.len {
+			const if start < s.len {
+				const let tail []u8 = s[start..s.len];
+				total += tail.len;
+			}
+			const if arg_i != @of.len(...) {
+				@diag.err("E_FMT_ARGS", "too many arguments");
+			}
+		}
+	}
+	total
+}
+
+pub fn main() u8 {
+	const let hello []u8 = "hi";
+	const let sub []u8 = "abcdef"[1..4];
+	if hello.len != 2 || sub.len != 3 || !std.str.eq(sub, "bcd") {
+		return 1;
+	}
+	let res usize = count_tokens!("a={} b={}!", 10 cast usize, 20 cast usize);
+	// "a=" (2) + 10 + " b=" (3) + 20 + "!" (1) = 36
+	if res != 36 {
+		return 2;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/comptime_str_and_block.sl" "$std_include" "--build.output=$work_dir/comptime_str_and_block_bin"
+"$work_dir/comptime_str_and_block_bin"
+
+# Macro caller-return, macro yield, block-expression yield, and defer unwinding
+cat > "$work_dir/macro_yield_return.sl" << 'EOF'
+enum Res u8 {
+	Ok(i32),
+	Err(i32)
+}
+
+macro try_res(r Res, log *mut i32) i32 {
+	defer *log += 100;
+	match r {
+		.Ok(v) => v,
+		.Err(e) => return .Err(e)
+	}
+}
+
+macro early_yield(cond bool, log *mut i32) i32 {
+	defer *log += 1;
+	if cond {
+		yield 42;
+	}
+	7
+}
+
+fn caller_ok(r Res, log *mut i32) Res {
+	defer *log += 10;
+	let v i32 = try_res!(r, log);
+	.Ok(v + 1)
+}
+
+fn caller_err(r Res, log *mut i32) Res {
+	defer *log += 10;
+	let v i32 = try_res!(r, log);
+	.Ok(v + 1)
+}
+
+pub fn main() u8 {
+	let mut log1 i32 = 0;
+	match caller_ok(.Ok(5), &log1) {
+		.Ok(v) => {
+			if v != 6 { return 1; }
+		}
+		.Err(_) => return 2
+	}
+	if log1 != 110 {
+		return 3;
+	}
+
+	let mut log2 i32 = 0;
+	match caller_err(.Err(9), &log2) {
+		.Ok(_) => return 4,
+		.Err(e) => {
+			if e != 9 { return 5; }
+		}
+	}
+	if log2 != 110 {
+		return 6;
+	}
+
+	let mut log3 i32 = 0;
+	let y1 i32 = early_yield!(true, &log3);
+	let y2 i32 = early_yield!(false, &log3);
+	if y1 != 42 || y2 != 7 || log3 != 2 {
+		return 7;
+	}
+
+	let b1 i32 = {
+		if true {
+			yield 11;
+		}
+		22
+	};
+	let b2 i32 = {
+		let inner i32 = {
+			if true {
+				yield 3;
+			}
+			4
+		};
+		inner + 5
+	};
+	if b1 != 11 || b2 != 8 {
+		return 8;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/macro_yield_return.sl" "$std_include" "--build.output=$work_dir/macro_yield_return_bin"
+"$work_dir/macro_yield_return_bin"
+
+# Backward propagation of inferred literal-typed locals across loops, comparisons, compound assigns, and macros
+cat > "$work_dir/inferred_lit_loop.sl" << 'EOF'
+import "std/io.sl";
+
+pub fn main() u8 {
+	let n u8 = 7;
+
+	for let mut i = 1; i <= 10; i += 1 {
+		std.io.print!("{} x {} = {}\n", n, i, n * i);
+	}
+
+	0
+}
+EOF
+"$compiler" "$work_dir/inferred_lit_loop.sl" "$std_include" "--build.output=$work_dir/inferred_lit_loop_bin"
+"$work_dir/inferred_lit_loop_bin" > "$work_dir/inferred_lit_loop.out"
+grep -Fq "7 x 1 = 7" "$work_dir/inferred_lit_loop.out"
+grep -Fq "7 x 10 = 70" "$work_dir/inferred_lit_loop.out"
+
+# Compile-time module and function reflection (@of.mod.*, @of.fn.*, @of.type)
+cat > "$work_dir/of_mod_fn.sl" << 'EOF'
+pub fn target(a usize, b **u8) u8 {
+	let _ = b;
+	(a + 40) cast u8
+}
+
+pub fn main() u8 {
+	const if @of.mod.decl(@of.mod.entry(), "missing") != null {
+		@diag.err("expected missing decl to be null");
+	}
+	const if @of.mod.decl(@of.mod.entry(), "target") == null {
+		@diag.err("expected target decl to exist");
+	}
+	const if @of.len(@of.fn.params(@of.mod.decl(@of.mod.entry(), "target"))) != 2 {
+		@diag.err("expected 2 params");
+	}
+	const if @of.fn.params(@of.mod.decl(@of.mod.entry(), "target"))[0] != @of.type(usize) {
+		@diag.err("expected param 0 to be usize");
+	}
+	const if @of.fn.params(@of.mod.decl(@of.mod.entry(), "target"))[1] != @of.type(**u8) {
+		@diag.err("expected param 1 to be **u8");
+	}
+	const if @of.fn.ret(@of.mod.decl(@of.mod.entry(), "target")) != @of.type(u8) {
+		@diag.err("expected ret to be u8");
+	}
+	let c u8 = 0;
+	let p *u8 = &c;
+	let r u8 = @of.mod.decl(@of.mod.entry(), "target")(2, &p);
+	if r == 42 { 0 } else { 1 }
+}
+EOF
+"$compiler" "$work_dir/of_mod_fn.sl" "--build.output=$work_dir/of_mod_fn_bin"
+"$work_dir/of_mod_fn_bin"
+
+# Tuples, (), opaque, and $fn.pure end-to-end codegen
+cat > "$work_dir/tuples_unit_opaque_pure.sl" << 'EOF'
+let mut side_effect_count u8 = 0;
+
+fn bump() () {
+	side_effect_count += 1;
+}
+
+fn ret_unit_expr() () {
+	return bump();
+}
+
+$fn.pure fn pure_add(a i32, b i32) i32 {
+	let mut acc i32 = a;
+	let p *mut i32 = &acc;
+	*p += b;
+	acc
+}
+
+$fn.pure fn pure_caller(x i32) i32 {
+	pure_add(x, 10)
+}
+
+pub fn main() u8 {
+	// () unit value & side-effecting return
+	let u () = ();
+	let _ = u;
+	ret_unit_expr();
+	if side_effect_count != 1 { return 1; }
+
+	// Alignment-optimized tuple layout: (u8, u64, u8) packs u64 first, then two u8s -> size 16
+	if @of.size((u8, u64, u8)) != 16 { return 2; }
+
+	// Chained tuple indexing & mutation
+	let mut nested = ((10, 20), 30);
+	if nested.0.1 != 20 { return 3; }
+	nested.0.1 = 25;
+	if nested.0.1 != 25 { return 4; }
+
+	// Nested tuple destructuring with mut and wildcard
+	let ((a, mut b), _) = nested;
+	b += 5;
+	if a + b != 40 { return 5; }
+
+	// 1-tuple
+	let single (i32,) = (42,);
+	if single.0 != 42 { return 6; }
+
+	// opaque pointer round-trip
+	let mut val i32 = 77;
+	let op *mut opaque = &val;
+	let back *mut i32 = op cast *mut i32;
+	*back = 88;
+	if val != 88 { return 7; }
+
+	// $fn.pure function & $fn.pure -> non-$fn.pure fn ptr covariance
+	let fp fn(i32) i32 = pure_caller;
+	if fp(32) != 42 { return 8; }
+
+	0
+}
+EOF
+"$compiler" "$work_dir/tuples_unit_opaque_pure.sl" "--build.output=$work_dir/tuples_unit_opaque_pure_bin"
+"$work_dir/tuples_unit_opaque_pure_bin"
+
+# Call-site noalias optimization tests (positive & negative)
+cat > "$work_dir/noalias_opt.sl" << 'EOF'
+$[mem.repr(c)]
+struct Big {
+	pub a u64,
+	pub b u64,
+	pub c u64,
+	pub d u64
+}
+
+struct Small {
+	pub v i32
+}
+
+impl Small {
+	fn read(self *Self) i32 {
+		self.v
+	}
+}
+
+let mut G_VAL i32 = 99;
+
+$[fn.abi(c)]
+fn make_big(x u64) Big {
+	.{ a = x, b = x + 1, c = x + 2, d = x + 3 }
+}
+
+fn make_small(v i32) Small {
+	.{ v = v }
+}
+
+fn take_one(p *mut i32) i32 {
+	*p += 1;
+	*p
+}
+
+fn take_two_same(a *mut i32, b *i32) i32 {
+	*a += *b;
+	*a
+}
+
+fn take_escaped(p *i32) i32 {
+	*p
+}
+
+fn take_global(p *i32) i32 {
+	*p
+}
+
+pub fn main() u8 {
+	let big = make_big(10);
+	if big.d != 13 { return 1; }
+
+	let sv = make_small(7).read();
+	if sv != 7 { return 2; }
+
+	let mut local_ok i32 = 41;
+	if take_one(&local_ok) != 42 { return 3; }
+
+	let mut local_dup i32 = 5;
+	if take_two_same(&local_dup, &local_dup) != 10 { return 4; }
+
+	let local_esc i32 = 12;
+	let held *i32 = &local_esc;
+	if take_escaped(&local_esc) + *held != 24 { return 5; }
+
+	if take_global(&G_VAL) != 99 { return 6; }
+
+	0
+}
+EOF
+"$compiler" "$work_dir/noalias_opt.sl" --emit.ir "--build.output=$work_dir/noalias_opt.ll"
+grep -Eq 'noalias noundef nonnull writable sret\([^)]*\) align [0-9]+ captures\(none\) dereferenceable\([0-9]+\)' "$work_dir/noalias_opt.ll"
+grep -Eq 'call .*Small\.read.*\(ptr noalias noundef nonnull dereferenceable\([0-9]+\) %selftmp' "$work_dir/noalias_opt.ll"
+grep -Eq 'call .*take_one.*\(ptr noalias ' "$work_dir/noalias_opt.ll"
+if grep -E 'call .*take_two_same' "$work_dir/noalias_opt.ll" | grep -q 'noalias'; then
+	echo "unexpected noalias on take_two_same(&x, &x)" >&2
+	exit 1
+fi
+if grep -E 'call .*take_escaped' "$work_dir/noalias_opt.ll" | grep -q 'noalias'; then
+	echo "unexpected noalias on take_escaped(&escaped_local)" >&2
+	exit 1
+fi
+if grep -E 'call .*take_global' "$work_dir/noalias_opt.ll" | grep -q 'noalias'; then
+	echo "unexpected noalias on take_global(&global)" >&2
+	exit 1
+fi
+"$compiler" "$work_dir/noalias_opt.sl" --opt.base=perf.medium "--build.output=$work_dir/noalias_opt_bin"
+"$work_dir/noalias_opt_bin"
+
+# 33. Frontend-enforced pointer nonnull and C ABI signext/zeroext attributes
+cat > "$work_dir/ir_attrs.sl" << 'EOF'
+$[fn.abi(c), link.name]
+extern fn strlen(p ?[*]u8) usize;
+
+$[fn.abi(c), link.name]
+pub export fn c_nonnull_and_ext(
+	a [*]mut u8,
+	b ?*u8,
+	flag bool,
+	s i8,
+	u u16
+) *u8 {
+	let _ = strlen(a);
+	if b != null {
+		let _ = flag;
+		let _ = s;
+		let _ = u;
+	}
+	a cast *u8
+}
+
+fn st_nonnull(p *u8, q ?*u8) *u8 {
+	let _ = q;
+	p
+}
+
+pub fn main() u8 {
+	let mut x u8 = 7;
+	let r = st_nonnull(&x, null);
+	*r
+}
+EOF
+"$compiler" "$work_dir/ir_attrs.sl" --emit.ir "--build.output=$work_dir/ir_attrs.ll"
+grep -Eq 'declare noundef i64 @strlen\(ptr noundef\)' "$work_dir/ir_attrs.ll"
+grep -Eq 'define noundef nonnull dereferenceable\(1\) ptr @c_nonnull_and_ext\(ptr noundef nonnull %0, ptr noundef dereferenceable_or_null\(1\) %1, i1 noundef zeroext %2, i8 noundef signext %3, i16 noundef zeroext %4\)' "$work_dir/ir_attrs.ll"
+grep -Eq 'call noundef i64 @strlen\(ptr noundef nonnull %[a-zA-Z0-9_]+\)' "$work_dir/ir_attrs.ll"
+grep -Eq 'define .*fastcc noundef nonnull dereferenceable\(1\) ptr @".*st_nonnull.*"\(ptr noundef nonnull dereferenceable\(1\) %0, ptr noundef dereferenceable_or_null\(1\) %1\)' "$work_dir/ir_attrs.ll"
+grep -Eq 'call fastcc noundef nonnull dereferenceable\(1\) ptr @".*st_nonnull.*"\(ptr noalias noundef nonnull dereferenceable\(1\) %x, ptr noundef dereferenceable_or_null\(1\) null\)' "$work_dir/ir_attrs.ll"
+"$compiler" "$work_dir/ir_attrs.sl" --build.compile-only "--build.output=$work_dir/ir_attrs.o"
+test -s "$work_dir/ir_attrs.o"
+
+# Default parameters: free fn, referencing earlier params, side-effect single eval, methods, generics, traits, macros, variadics, comptime, overloading
+cat > "$work_dir/default_params.sl" << 'EOF'
+import "std/io.sl";
+
+pub fn add(a u32, b u32 = 10) u32 {
+	a + b
+}
+
+let mut g_calls u32 = 0;
+
+fn next_val() u32 {
+	g_calls += 1;
+	g_calls * 3
+}
+
+fn chain_def(a u32, b u32 = a + 1, c u32 = b * 2) u32 {
+	a + b + c
+}
+
+fn mut_def(mut a u32 = 4, b u32 = a + 5) u32 {
+	a += 100;
+	a + b
+}
+
+struct Acc {
+	base u32,
+}
+
+impl Acc {
+	fn add_with_default(self *Self, x u32 = self.base, y u32 = x + 2) u32 {
+		self.base + x + y
+	}
+}
+
+trait Scaler {
+	fn scale(self *Self, factor u32 = 3) u32;
+}
+
+impl Scaler for Acc {
+	fn scale(self *Self, factor u32) u32 {
+		self.base * factor
+	}
+}
+
+fn gen_pair<T u>(a T, b T = a) T {
+	a + b
+}
+
+macro m_add(a u32, b u32 = 7) u32 {
+	a + b
+}
+
+$fn.abi(c)
+fn var_sum(a u32, b u32 = 10, ...) u32 {
+	a + b
+}
+
+fn ov_pick(a u32) u32 {
+	a + 1000
+}
+
+fn ov_pick(a u32, b u32 = 50) u32 {
+	a + b
+}
+
+fn ov_pick(a f64, b f64 = 7.0) u32 {
+	(a cast u32) + (b cast u32)
+}
+
+const let CT_ADD u32 = add(5);
+const let CT_CHAIN u32 = chain_def(2);
+
+pub fn main() u8 {
+	if add(5) != 15 { return 1; }
+	if add(5, 20) != 25 { return 2; }
+	// chain_def(next_val()): next_val() returns 3 once; b = 4, c = 8 -> 3+4+8 = 15
+	if chain_def(next_val()) != 15 { return 3; }
+	if g_calls != 1 { return 4; }
+	if mut_def() != 113 { return 5; }
+	let acc = Acc { base = 5 };
+	if acc.add_with_default() != 17 { return 6; }
+	if acc.add_with_default(2) != 11 { return 7; }
+	if acc.scale() != 15 { return 8; }
+	if gen_pair<u32>(6) != 12 { return 9; }
+	if m_add!(3) != 10 { return 10; }
+	if var_sum(4) != 14 { return 11; }
+	if var_sum(4, 5, 99) != 9 { return 12; }
+	if ov_pick(5) != 1005 { return 13; }
+	if ov_pick(5 cast u32, 20) != 25 { return 14; }
+	if ov_pick(3.0) != 10 { return 15; }
+	if CT_ADD != 15 { return 16; }
+	if CT_CHAIN != 11 { return 17; }
+	0
+}
+EOF
+"$compiler" "$work_dir/default_params.sl" "$std_include" "--build.output=$work_dir/default_params_bin"
+"$work_dir/default_params_bin"
+
+# Strict compile-time `const fn` (free, generic, impl assoc/method, runtime call sites, no LLVM symbol emitted)
+cat > "$work_dir/const_fn.sl" << 'EOF'
+const fn add_one(x u32) u32 {
+	x + 1
+}
+
+const fn sum_to(n u32) u32 {
+	let mut acc u32 = 0;
+	for let mut i u32 = 1; i <= n; i += 1 {
+		acc += add_one(i - 1);
+	}
+	acc
+}
+
+const fn gen_id<T>(x T) T {
+	x
+}
+
+const fn gen_scale<const K usize>(x u32) u32 {
+	x * (K cast u32)
+}
+
+struct Pair {
+	pub a u32,
+	pub b u32
+}
+
+impl Pair {
+	pub const fn make(a u32, b u32) Self {
+		.{ a = a, b = b }
+	}
+
+	pub const fn sum(self *Self) u32 {
+		self.a + self.b
+	}
+
+	pub const fn weighted(self Self, factor u32) u32 {
+		self.a * factor + self.b
+	}
+}
+
+const let G_SUM u32 = sum_to(5);
+const let G_PAIR Pair = Pair.make(3, 4);
+
+pub fn main() u8 {
+	const let L_SUM u32 = sum_to(4);
+	let arr [add_one(3)]u8 = [1, 2, 3, 4];
+	let rt_call u32 = sum_to(6);
+	let gen_call u32 = gen_scale<3>(gen_id<u32>(7));
+	const let P Pair = Pair.make(10, 20);
+	let m1 u32 = P.sum();
+	let m2 u32 = G_PAIR.weighted(2);
+	let ok bool = const if add_one(1) == 2 { true } else { false };
+	if G_SUM != 15 { return 1; }
+	if L_SUM != 10 { return 2; }
+	if arr.len != 4 { return 3; }
+	if rt_call != 21 { return 4; }
+	if gen_call != 21 { return 5; }
+	if m1 != 30 { return 6; }
+	if m2 != 10 { return 7; }
+	if !ok { return 8; }
+	0
+}
+EOF
+"$compiler" "$work_dir/const_fn.sl" "$std_include" "--build.output=$work_dir/const_fn_bin"
+"$work_dir/const_fn_bin"
+"$compiler" "$work_dir/const_fn.sl" "$std_include" --emit.ir "--build.output=$work_dir/const_fn.ll"
+if grep -Eq 'define .*@(add_one|sum_to|gen_scale)' "$work_dir/const_fn.ll"; then
+	echo "const fn should not emit a runtime LLVM function" >&2
+	exit 1
+fi
+
+# Local const let array lengths and comptime []u8 indexing/.len in macro-expanded arrays
+cat > "$work_dir/local_const_array.sl" << 'EOF'
+import "std/str.sl";
+
+fn unescape_arr<N usize>(s []u8) [N]u8 {
+	let mut out [N]u8;
+	let mut pos usize = 0;
+	let mut i usize = 0;
+	for i < s.len {
+		if (s[i] == '{' || s[i] == '}') && i + 1 < s.len && s[i + 1] == s[i] {
+			out[pos] = s[i];
+			pos += 1;
+			i += 2;
+		} else {
+			out[pos] = s[i];
+			pos += 1;
+			i += 1;
+		}
+	}
+	out
+}
+
+macro check_unescape(s []u8, expected []u8) bool {
+	const let buf [s.len]u8 = unescape_arr<s.len>(s);
+	std.str.eq(buf[0..expected.len], expected)
+}
+
+pub fn main() u8 {
+	const let local_n usize = 3;
+	let mut a [local_n]u8;
+	a[0] = 1;
+	a[1] = 2;
+	a[2] = 3;
+	if a.len != 3 || a[0] + a[1] + a[2] != 6 {
+		return 1;
+	}
+	if !check_unescape!("{{hi}}", "{hi}") {
+		return 2;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/local_const_array.sl" "$std_include" "--build.output=$work_dir/local_const_array_bin"
+"$work_dir/local_const_array_bin"
+
+# BitAnd with unknown RHS must not be folded to LHS_IDENTITY
+cat > "$work_dir/bitand_unknown_rhs.sl" << 'EOF'
+struct Mask {
+	pub m usize,
+}
+
+fn compute(x usize, p *Mask) usize {
+	x & p.m
+}
+
+pub fn main() u8 {
+	let m = Mask { m = 2047 };
+	if compute(0x12345678, &m) != (0x12345678 & 2047) {
+		return 1;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/bitand_unknown_rhs.sl" "$std_include" "--build.output=$work_dir/bitand_unknown_rhs_bin"
+"$work_dir/bitand_unknown_rhs_bin"
+
+# Early return combined with trailing if-else implicit return must join both return ranges
+cat > "$work_dir/early_ret_tail_if.sl" << 'EOF'
+struct Pair {
+	pub neg bool,
+	pub len usize,
+	pub val u64,
+}
+
+fn pick_val(p Pair) u64 {
+	if p.len == 99 {
+		return 0;
+	}
+	let v u64 = p.val;
+	if p.neg { (0 cast u64) -% v } else { v }
+}
+
+pub fn main() u8 {
+	let p = Pair { neg = false, len = 1, val = 42 };
+	let x = pick_val(p);
+	if x > 1 {
+		return 0;
+	}
+	1
+}
+EOF
+"$compiler" "$work_dir/early_ret_tail_if.sl" "$std_include" "--build.output=$work_dir/early_ret_tail_if_bin"
+"$work_dir/early_ret_tail_if_bin"
+
+# Returning a call that reads a caller stack array must not be miscompiled at perf.high
+cat > "$work_dir/tail_call_alloca.sl" << 'EOF'
+fn sum2(p *u64) u64 {
+	let a = p cast [*]u64;
+	a[0] + a[1]
+}
+
+fn call_sum(x u64, y u64) u64 {
+	let mut elems [2]u64 = [x, y];
+	return sum2(&elems[0]);
+}
+
+pub fn main() u8 {
+	if call_sum(17, 25) != 42 {
+		return 1;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/tail_call_alloca.sl" "$std_include" --opt.base=perf.high "--build.output=$work_dir/tail_call_alloca_bin"
+"$work_dir/tail_call_alloca_bin"
+
+# Inline asm outputs must widen variable bounds to top so return range is not narrowed to initial value
+cat > "$work_dir/asm_output_bounds.sl" << 'EOF'
+fn read_via_asm(x isize) isize {
+	let mut result isize = 0;
+	asm volatile {
+		""
+		: "=r" (result)
+		: "0" (x)
+	};
+	result
+}
+
+pub fn main() u8 {
+	let r = read_via_asm(42);
+	if r != 42 {
+		return 1;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/asm_output_bounds.sl" "$std_include" --opt.base=perf.high "--build.output=$work_dir/asm_output_bounds_bin"
+"$work_dir/asm_output_bounds_bin"
