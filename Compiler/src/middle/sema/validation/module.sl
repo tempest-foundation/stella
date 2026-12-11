@@ -84,7 +84,9 @@ impl SemaContext {
 		let prev_yield_inf ?*mut middle.types.StType = self.yield_inferred_ty;
 		let prev_mt = self.current_fn_must_tail;
 		let prev_abi = self.current_fn_abi;
+		let prev_fn_name = self.current_fn_name;
 		self.in_fn_scope = true;
+		self.current_fn_name = a.fn_name(fn_d);
 		self.in_yield_scope = false;
 		self.current_yield_ty = null;
 		self.yield_inferred_ty = null;
@@ -175,6 +177,7 @@ impl SemaContext {
 			self.yield_inferred_ty = prev_yield_inf;
 			self.current_fn_must_tail = prev_mt;
 			self.current_fn_abi = prev_abi;
+			self.current_fn_name = prev_fn_name;
 			self.generic_subst.len = prev_subst;
 			self.in_generic_def = prev_in_gdef;
 			if body.is_null() {
@@ -285,6 +288,7 @@ impl SemaContext {
 		self.yield_inferred_ty = prev_yield_inf;
 		self.current_fn_must_tail = prev_mt;
 		self.current_fn_abi = prev_abi;
+		self.current_fn_name = prev_fn_name;
 		self.scopes.leave();
 		self.generic_subst.len = prev_subst;
 		self.in_generic_def = prev_in_gdef;

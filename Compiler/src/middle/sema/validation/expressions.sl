@@ -486,6 +486,8 @@ impl SemaContext {
 		let prev_fixed = self.macro_fixed_argc;
 		let prev_loop = self.checking_loop;
 		let prev_subst = self.generic_subst.len;
+		let prev_has_macro_loc = self.has_macro_call_loc;
+		let prev_macro_loc = self.macro_call_loc;
 		let ret *mut middle.types.StType = fn_type.return_type();
 
 		let _ = self.scopes.enter();
@@ -502,6 +504,10 @@ impl SemaContext {
 		self.checking_loop = front.aosoa.null_id.STMT;
 		if sym.loc.file.len > 0 && !std.str.eq(sym.loc.file, a.expr_loc(call).file) {
 			self.in_imported_mod = true;
+		}
+		if !self.has_macro_call_loc {
+			self.has_macro_call_loc = true;
+			self.macro_call_loc = a.expr_loc(call);
 		}
 		for let mut i usize = 0; i < fixed; i += 1 {
 			let param front.aosoa.ParamId = .{ raw = a.span_get(params, i) };
@@ -547,6 +553,8 @@ impl SemaContext {
 		self.in_yield_scope = prev_in_yield;
 		self.yield_inferred_ty = prev_yield_inf;
 		self.in_imported_mod = prev_imported;
+		self.has_macro_call_loc = prev_has_macro_loc;
+		self.macro_call_loc = prev_macro_loc;
 		if (args.len cast usize) > fixed {
 			self.instantiate_variadic_mappers_stmt(body, call, fixed);
 		}
@@ -1192,8 +1200,37 @@ impl SemaContext {
 				return self.tx.nullable_pointer(self.tx.opaque_t, false, false);
 			}
 			.FlagRef => return self.tx.bool_t,
-			.SrcFile | .SrcFn => return self.tx.slice(self.tx.uint(8), false, false),
-			.SrcLine | .SrcColumn => return self.tx.usize_t,
+			.SrcFile => {
+				let sloc = if self.has_macro_call_loc {
+					self.macro_call_loc
+				} else {
+					eloc
+				};
+				a.set_expr_str_val(e, sloc.file);
+				return self.tx.slice(self.tx.uint(8), false, false);
+			}
+			.SrcFn => {
+				a.set_expr_str_val(e, self.current_fn_name);
+				return self.tx.slice(self.tx.uint(8), false, false);
+			}
+			.SrcLine => {
+				let sloc = if self.has_macro_call_loc {
+					self.macro_call_loc
+				} else {
+					eloc
+				};
+				a.set_expr_int_val(e, if sloc.line > 0 { sloc.line cast u64 } else { 0 });
+				return self.tx.usize_t;
+			}
+			.SrcColumn => {
+				let sloc = if self.has_macro_call_loc {
+					self.macro_call_loc
+				} else {
+					eloc
+				};
+				a.set_expr_int_val(e, if sloc.column > 0 { sloc.column cast u64 } else { 0 });
+				return self.tx.usize_t;
+			}
 			.RtTrap => return self.tx.never_t,
 			.AtomicLoad | .AtomicStore | .AtomicSwap | .AtomicCas | .AtomicCasWeak
 				| .AtomicFetchAdd | .AtomicFetchSub | .AtomicFetchAnd

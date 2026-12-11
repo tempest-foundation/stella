@@ -1672,3 +1672,52 @@ pub fn main() u8 {
 EOF
 "$compiler" "$work_dir/asm_output_bounds.sl" "$std_include" --opt.base=perf.high "--build.output=$work_dir/asm_output_bounds_bin"
 "$work_dir/asm_output_bounds_bin"
+
+# @src.file(), @src.line(), @src.column(), @src.fn() emit source info and propagate macro call sites
+cat > "$work_dir/src_builtins.sl" << 'EOF'
+import "std/str.sl";
+
+const let TOP_LINE usize = @src.line();
+
+macro here_line() usize {
+	@src.line()
+}
+
+macro here_fn() []u8 {
+	@src.fn()
+}
+
+macro here_file() []u8 {
+	@src.file()
+}
+
+macro here_col() usize {
+	@src.column()
+}
+
+fn check_loc() u8 {
+	let f []u8 = @src.file();
+	let l usize = @src.line();
+	let c usize = @src.column();
+	let n []u8 = @src.fn();
+	if f.len == 0 || l != 23 || c == 0 || !std.str.eq(n, "check_loc") {
+		return 1;
+	}
+	if here_line!() != 29 || !std.str.eq(here_fn!(), "check_loc") {
+		return 2;
+	}
+	if here_file!().len == 0 || here_col!() == 0 {
+		return 3;
+	}
+	0
+}
+
+pub fn main() u8 {
+	if TOP_LINE != 3 {
+		return 4;
+	}
+	check_loc()
+}
+EOF
+"$compiler" "$work_dir/src_builtins.sl" "$std_include" "--build.output=$work_dir/src_builtins_bin"
+"$work_dir/src_builtins_bin"

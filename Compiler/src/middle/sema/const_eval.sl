@@ -359,6 +359,27 @@ pub mod eval {
 				}
 				return make_const.string(ctx.expr_str_val(e));
 			}
+			.SrcFile => {
+				let s []u8 = ctx.expr_str_val(e);
+				return make_const.string(if s.len > 0 { s } else { ctx.expr_loc(e).file });
+			}
+			.SrcFn => {
+				return make_const.string(ctx.expr_str_val(e));
+			}
+			.SrcLine => {
+				let v u64 = ctx.expr_int_val(e);
+				let line i32 = ctx.expr_loc(e).line;
+				return make_const.integer(
+					if v != 0 { v } else if line > 0 { line cast u64 } else { 0 }
+				);
+			}
+			.SrcColumn => {
+				let v u64 = ctx.expr_int_val(e);
+				let col i32 = ctx.expr_loc(e).column;
+				return make_const.integer(
+					if v != 0 { v } else if col > 0 { col cast u64 } else { 0 }
+				);
+			}
 			.Ident => {
 				let path = ctx.expr_path(e);
 				let mut sym ?*middle.symbol.Symbol = null;

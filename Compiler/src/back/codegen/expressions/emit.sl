@@ -446,6 +446,15 @@ pub mod emit {
 				}
 				return string_slice(cg, sval);
 			}
+			.SrcFile | .SrcFn => {
+				return string_slice(cg, a.expr_str_val(e));
+			}
+			.SrcLine | .SrcColumn => {
+				let ll_ty bind.llvm.core.Type = back.codegen.types.to_llvm.type_of(
+					&cg.lc.ctx, &cg.lc.td, cg.sema.tx.usize_t
+				);
+				return bind.llvm.core.constant.integer(ll_ty, a.expr_int_val(e), false);
+			}
 			.NullLit => {
 				let ty *mut middle.types.StType = if expected != null {
 					expected

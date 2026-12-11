@@ -156,6 +156,12 @@ pub struct SemaContext {
 	pub current_fn_must_tail bool,
 	/// Stores the `current_fn_abi` field (current fn abi).
 	pub current_fn_abi middle.types.AbiKind,
+	/// Name of the active function being type-checked (empty outside functions).
+	pub current_fn_name []u8,
+	/// True when checking inside a macro expansion; `macro_call_loc` holds the call site.
+	pub has_macro_call_loc bool,
+	/// Call-site source location of the outermost active macro expansion.
+	pub macro_call_loc front.log.SourceLoc,
 	/// Stores the `in_imported_mod` field (in imported mod).
 	pub in_imported_mod bool,
 	/// True while type-checking a generic function or impl body at definition time.
@@ -266,6 +272,9 @@ impl SemaContext {
 			current_self_ty = null,
 			current_fn_must_tail = false,
 			current_fn_abi = middle.types.AbiKind.Stella,
+			current_fn_name = "",
+			has_macro_call_loc = false,
+			macro_call_loc = front.log.SourceLoc.empty(),
 			in_imported_mod = false,
 			in_generic_def = false,
 			current_mod_path = null,
