@@ -11,6 +11,520 @@ import "middle/types.sl";
 import "std/mem.sl";
 import "std/str.sl";
 
+mod syn_stringify {
+	fn push_byte(a *mut front.aosoa.AoSoAContext, buf *mut front.aosoa.ValList<u8>, b u8) {
+		let _ = buf.push(&a.arena, b);
+	}
+
+	fn push_str(a *mut front.aosoa.AoSoAContext, buf *mut front.aosoa.ValList<u8>, s []u8) {
+		for let mut i usize = 0; i < s.len; i += 1 {
+			let _ = buf.push(&a.arena, s[i]);
+		}
+	}
+
+	fn push_u64(a *mut front.aosoa.AoSoAContext, buf *mut front.aosoa.ValList<u8>, v u64) {
+		if v == 0 {
+			push_byte(a, buf, '0');
+			return;
+		}
+		let mut tmp [20]u8;
+		let mut n usize = 0;
+		let mut x = v;
+		for x > 0 {
+			tmp[n] = ('0' cast u8) + ((x % 10) cast u8);
+			x /= 10;
+			n += 1;
+		}
+		for n > 0 {
+			n -= 1;
+			push_byte(a, buf, tmp[n]);
+		}
+	}
+
+	fn push_escaped_byte(
+		a *mut front.aosoa.AoSoAContext,
+		buf *mut front.aosoa.ValList<u8>,
+		b u8,
+		quote u8
+	) {
+		if b == '\\' {
+			push_str(a, buf, "\\\\");
+		} else if b == quote {
+			push_byte(a, buf, '\\');
+			push_byte(a, buf, quote);
+		} else if b == '\n' {
+			push_str(a, buf, "\\n");
+		} else if b == '\r' {
+			push_str(a, buf, "\\r");
+		} else if b == '\t' {
+			push_str(a, buf, "\\t");
+		} else if b == 0 {
+			push_str(a, buf, "\\0");
+		} else {
+			push_byte(a, buf, b);
+		}
+	}
+
+	fn write_typeref(
+		a *mut front.aosoa.AoSoAContext,
+		buf *mut front.aosoa.ValList<u8>,
+		id front.aosoa.TypeRefId
+	) {
+		if id.is_null() {
+			return;
+		}
+		match a.typeref_kind(id) {
+			.Inferred => push_byte(a, buf, '_'),
+			.SelfType => push_str(a, buf, "Self"),
+			.Opaque => push_str(a, buf, "opaque"),
+			.Named => {
+				let path = a.typeref_path(id);
+				if path.len > 0 {
+					for let mut i usize = 0; i < (path.len cast usize); i += 1 {
+						if i > 0 {
+							push_byte(a, buf, '.');
+						}
+						push_str(a, buf, a.str(.{ raw = a.span_get(path, i) }));
+					}
+				} else {
+					push_str(a, buf, a.typeref_name(id));
+				}
+				let gargs = a.typeref_generic_args(id);
+				if gargs.len > 0 {
+					push_byte(a, buf, '<');
+					for let mut i usize = 0; i < (gargs.len cast usize); i += 1 {
+						if i > 0 {
+							push_str(a, buf, ", ");
+						}
+						write_typeref(a, buf, .{ raw = a.span_get(gargs, i) });
+					}
+					push_byte(a, buf, '>');
+				}
+			}
+			.Pointer => {
+				if a.typeref_flag(id, front.aosoa.typeref_flag.NULLABLE) {
+					push_byte(a, buf, '?');
+				}
+				if a.typeref_flag(id, front.aosoa.typeref_flag.MANY) {
+					push_str(a, buf, "[*]");
+				} else {
+					push_byte(a, buf, '*');
+				}
+				if a.typeref_flag(id, front.aosoa.typeref_flag.MUTABLE) {
+					push_str(a, buf, "mut ");
+				}
+				if a.typeref_flag(id, front.aosoa.typeref_flag.VOLATILE) {
+					push_str(a, buf, "volatile ");
+				}
+				write_typeref(a, buf, a.typeref_base(id));
+			}
+			.Array => {
+				push_byte(a, buf, '[');
+				if a.typeref_flag(id, front.aosoa.typeref_flag.ARRAY_LEN_INFERRED) {
+					push_byte(a, buf, '_');
+				} else {
+					push_u64(a, buf, a.typeref_array_len(id));
+				}
+				push_byte(a, buf, ']');
+				write_typeref(a, buf, a.typeref_base(id));
+			}
+			.Slice => {
+				push_str(a, buf, "[]");
+				if a.typeref_flag(id, front.aosoa.typeref_flag.MUTABLE) {
+					push_str(a, buf, "mut ");
+				}
+				if a.typeref_flag(id, front.aosoa.typeref_flag.VOLATILE) {
+					push_str(a, buf, "volatile ");
+				}
+				write_typeref(a, buf, a.typeref_base(id));
+			}
+			.Function => {
+				push_str(a, buf, "fn(");
+				let params = a.typeref_fn_params(id);
+				for let mut i usize = 0; i < (params.len cast usize); i += 1 {
+					if i > 0 {
+						push_str(a, buf, ", ");
+					}
+					write_typeref(a, buf, .{ raw = a.span_get(params, i) });
+				}
+				if a.typeref_flag(id, front.aosoa.typeref_flag.FN_VARIADIC) {
+					if params.len > 0 {
+						push_str(a, buf, ", ");
+					}
+					push_str(a, buf, "...");
+				}
+				push_byte(a, buf, ')');
+				let rty = a.typeref_fn_ret(id);
+				if rty.is_valid() {
+					push_byte(a, buf, ' ');
+					write_typeref(a, buf, rty);
+				}
+			}
+			.Tuple => {
+				push_byte(a, buf, '(');
+				let elems = a.typeref_tuple_elems(id);
+				for let mut i usize = 0; i < (elems.len cast usize); i += 1 {
+					if i > 0 {
+						push_str(a, buf, ", ");
+					}
+					write_typeref(a, buf, .{ raw = a.span_get(elems, i) });
+				}
+				if elems.len == 1 {
+					push_byte(a, buf, ',');
+				}
+				push_byte(a, buf, ')');
+			}
+			.TypeOf => push_str(a, buf, "@of.type(...)"),
+			.SizedPrim => push_str(a, buf, a.typeref_name(id))
+		}
+	}
+
+	pub fn write_expr(
+		self *mut SemaContext,
+		buf *mut front.aosoa.ValList<u8>,
+		id front.aosoa.ExprId,
+		max_depth usize,
+		depth usize
+	) {
+		if id.is_null() || depth >= 32 {
+			return;
+		}
+		let a *mut front.aosoa.AoSoAContext = self.aosoa;
+		let paren = a.expr_flag(id, front.aosoa.expr_flag.PARENTHESIZED);
+		if paren {
+			push_byte(a, buf, '(');
+		}
+		match a.expr_kind(id) {
+			.IntLit => push_u64(a, buf, a.expr_int_val(id)),
+			.FloatLit => push_str(a, buf, a.expr_str_val(id)),
+			.StringLit => {
+				if a.expr_flag(id, front.aosoa.expr_flag.is_kind.CSTRING) {
+					push_byte(a, buf, 'c');
+				}
+				push_byte(a, buf, '"');
+				let s = a.expr_str_val(id);
+				for let mut i usize = 0; i < s.len; i += 1 {
+					push_escaped_byte(a, buf, s[i], '"');
+				}
+				push_byte(a, buf, '"');
+			}
+			.CharLit => {
+				push_byte(a, buf, '\'');
+				let ch = a.expr_char_val(id);
+				if ch < 128 {
+					push_escaped_byte(a, buf, ch cast u8, '\'');
+				} else {
+					push_u64(a, buf, ch cast u64);
+				}
+				push_byte(a, buf, '\'');
+			}
+			.BoolLit => push_str(a, buf, if a.expr_bool_val(id) { "true" } else { "false" }),
+			.NullLit => push_str(a, buf, "null"),
+			.Ident => {
+				let path = a.expr_path(id);
+				if path.len == 1 {
+					let name = a.str(.{ raw = a.span_get(path, 0) });
+					let sym ?*mut middle.symbol.Symbol = self.scopes.lookup_below(name, max_depth);
+					if sym != null && sym.macro_arg_expr.is_valid() {
+						write_expr(
+							self,
+							buf,
+							sym.macro_arg_expr,
+							sym.macro_arg_scope_depth,
+							depth + 1
+						);
+					} else {
+						push_str(a, buf, name);
+					}
+				} else {
+					for let mut i usize = 0; i < (path.len cast usize); i += 1 {
+						if i > 0 {
+							push_byte(a, buf, '.');
+						}
+						push_str(a, buf, a.str(.{ raw = a.span_get(path, i) }));
+					}
+				}
+			}
+			.EnumMember => {
+				push_byte(a, buf, '.');
+				push_str(a, buf, a.expr_member(id));
+			}
+			.VariantInit => {
+				push_byte(a, buf, '.');
+				push_str(a, buf, a.expr_member(id));
+				if a.expr_flag(id, front.aosoa.expr_flag.is_kind.STRUCT_VARIANT) {
+					push_str(a, buf, " { ");
+					let fnames = a.expr_field_names(id);
+					let fvals = a.expr_args(id);
+					for let mut i usize = 0; i < (fnames.len cast usize); i += 1 {
+						if i > 0 {
+							push_str(a, buf, ", ");
+						}
+						push_str(a, buf, a.str(.{ raw = a.span_get(fnames, i) }));
+						push_str(a, buf, " = ");
+						if i < (fvals.len cast usize) {
+							write_expr(
+								self,
+								buf,
+								.{ raw = a.span_get(fvals, i) },
+								max_depth,
+								depth + 1
+							);
+						}
+					}
+					push_str(a, buf, " }");
+				} else {
+					push_byte(a, buf, '(');
+					let args = a.expr_args(id);
+					for let mut i usize = 0; i < (args.len cast usize); i += 1 {
+						if i > 0 {
+							push_str(a, buf, ", ");
+						}
+						write_expr(
+							self,
+							buf,
+							.{ raw = a.span_get(args, i) },
+							max_depth,
+							depth + 1
+						);
+					}
+					push_byte(a, buf, ')');
+				}
+			}
+			.FlagRef => {
+				push_byte(a, buf, '#');
+				push_str(a, buf, a.expr_member(id));
+			}
+			.Unary => {
+				push_str(a, buf, a.expr_unary_op(id));
+				write_expr(self, buf, a.expr_rhs(id), max_depth, depth + 1);
+			}
+			.Binary => {
+				write_expr(self, buf, a.expr_lhs(id), max_depth, depth + 1);
+				push_byte(a, buf, ' ');
+				push_str(a, buf, front.token.op.text(a.expr_op(id), a.expr_op_variant(id)));
+				push_byte(a, buf, ' ');
+				write_expr(self, buf, a.expr_rhs(id), max_depth, depth + 1);
+			}
+			.Assign => {
+				write_expr(self, buf, a.expr_lhs(id), max_depth, depth + 1);
+				push_byte(a, buf, ' ');
+				if a.expr_flag(id, front.aosoa.expr_flag.is_kind.COMPOUND_ASSIGN) {
+					push_str(a, buf, front.token.op.text(a.expr_op(id), a.expr_op_variant(id)));
+				}
+				push_str(a, buf, "= ");
+				write_expr(self, buf, a.expr_rhs(id), max_depth, depth + 1);
+			}
+			.Call => {
+				write_expr(self, buf, a.expr_lhs(id), max_depth, depth + 1);
+				if a.expr_flag(id, front.aosoa.expr_flag.is_call.MACRO) {
+					push_byte(a, buf, '!');
+				}
+				let gargs = a.expr_generic_args(id);
+				if gargs.len > 0 {
+					push_byte(a, buf, '<');
+					for let mut i usize = 0; i < (gargs.len cast usize); i += 1 {
+						if i > 0 {
+							push_str(a, buf, ", ");
+						}
+						write_typeref(a, buf, .{ raw = a.span_get(gargs, i) });
+					}
+					push_byte(a, buf, '>');
+				}
+				push_byte(a, buf, '(');
+				let args = a.expr_args(id);
+				for let mut i usize = 0; i < (args.len cast usize); i += 1 {
+					if i > 0 {
+						push_str(a, buf, ", ");
+					}
+					write_expr(self, buf, .{ raw = a.span_get(args, i) }, max_depth, depth + 1);
+				}
+				push_byte(a, buf, ')');
+			}
+			.Member => {
+				write_expr(self, buf, a.expr_lhs(id), max_depth, depth + 1);
+				push_byte(a, buf, '.');
+				push_str(a, buf, a.expr_member(id));
+			}
+			.TupleIndex => {
+				write_expr(self, buf, a.expr_lhs(id), max_depth, depth + 1);
+				push_byte(a, buf, '.');
+				push_u64(a, buf, a.expr_int_val(id));
+			}
+			.Index => {
+				let lhs = a.expr_lhs(id);
+				let rhs = a.expr_rhs(id);
+				if lhs.is_valid() && a.expr_kind(lhs) == .VariadicSplice {
+					let cv = self.eval_const(rhs);
+					if cv.kind == .Int {
+						let vi = cv.int_val cast usize;
+						let pack_idx = self.macro_fixed_argc + vi;
+						if pack_idx < (self.macro_varargs.len cast usize) {
+							let va front.aosoa.ExprId = .{
+								raw = a.span_get(self.macro_varargs, pack_idx)
+							};
+							write_expr(self, buf, va, max_depth, depth + 1);
+							if paren {
+								push_byte(a, buf, ')');
+							}
+							return;
+						}
+					}
+				}
+				write_expr(self, buf, lhs, max_depth, depth + 1);
+				push_byte(a, buf, '[');
+				write_expr(self, buf, rhs, max_depth, depth + 1);
+				if a.expr_flag(id, front.aosoa.expr_flag.is_kind.BIT_RANGE) {
+					push_byte(a, buf, ':');
+					write_expr(self, buf, a.expr_index_low(id), max_depth, depth + 1);
+				}
+				push_byte(a, buf, ']');
+			}
+			.Slice => {
+				write_expr(self, buf, a.expr_lhs(id), max_depth, depth + 1);
+				push_byte(a, buf, '[');
+				let low = a.expr_index_low(id);
+				if low.is_valid() {
+					write_expr(self, buf, low, max_depth, depth + 1);
+				}
+				push_str(a, buf, "..");
+				let rhs = a.expr_rhs(id);
+				if rhs.is_valid() {
+					write_expr(self, buf, rhs, max_depth, depth + 1);
+				}
+				push_byte(a, buf, ']');
+			}
+			.StructLit => {
+				let sty = a.expr_cast_type(id);
+				if sty.is_valid() {
+					write_typeref(a, buf, sty);
+					push_str(a, buf, " { ");
+				} else {
+					push_str(a, buf, ".{ ");
+				}
+				let fnames = a.expr_field_names(id);
+				let fvals = a.expr_args(id);
+				for let mut i usize = 0; i < (fnames.len cast usize); i += 1 {
+					if i > 0 {
+						push_str(a, buf, ", ");
+					}
+					push_str(a, buf, a.str(.{ raw = a.span_get(fnames, i) }));
+					push_str(a, buf, " = ");
+					if i < (fvals.len cast usize) {
+						write_expr(
+							self,
+							buf,
+							.{ raw = a.span_get(fvals, i) },
+							max_depth,
+							depth + 1
+						);
+					}
+				}
+				push_str(a, buf, " }");
+			}
+			.TupleLit => {
+				push_byte(a, buf, '(');
+				let elems = a.expr_args(id);
+				for let mut i usize = 0; i < (elems.len cast usize); i += 1 {
+					if i > 0 {
+						push_str(a, buf, ", ");
+					}
+					write_expr(self, buf, .{ raw = a.span_get(elems, i) }, max_depth, depth + 1);
+				}
+				if elems.len == 1 {
+					push_byte(a, buf, ',');
+				}
+				push_byte(a, buf, ')');
+			}
+			.ArrayLit => {
+				push_byte(a, buf, '[');
+				let elems = a.expr_args(id);
+				for let mut i usize = 0; i < (elems.len cast usize); i += 1 {
+					if i > 0 {
+						push_str(a, buf, ", ");
+					}
+					write_expr(self, buf, .{ raw = a.span_get(elems, i) }, max_depth, depth + 1);
+				}
+				push_byte(a, buf, ']');
+			}
+			.Cast => {
+				write_expr(self, buf, a.expr_lhs(id), max_depth, depth + 1);
+				if a.expr_flag(id, front.aosoa.expr_flag.is_kind.BITCAST) {
+					push_str(a, buf, " bitcast ");
+				} else {
+					push_str(a, buf, " cast ");
+				}
+				write_typeref(a, buf, a.expr_cast_type(id));
+			}
+			.Mutcast => {
+				write_expr(self, buf, a.expr_lhs(id), max_depth, depth + 1);
+				push_str(a, buf, " mutcast");
+			}
+			.AddrOf => {
+				push_byte(a, buf, '&');
+				write_expr(self, buf, a.expr_lhs(id), max_depth, depth + 1);
+			}
+			.Deref => {
+				push_byte(a, buf, '*');
+				write_expr(self, buf, a.expr_lhs(id), max_depth, depth + 1);
+			}
+			.Sizeof | .Alignof | .Bitsof | .LenOf | .NameOfType => {
+				let bname = match a.expr_kind(id) {
+					.Sizeof => "@of.size(",
+					.Alignof => "@of.align(",
+					.Bitsof => "@of.bits(",
+					.LenOf => "@of.len(",
+					_ => "@of.name.type("
+				};
+				push_str(a, buf, bname);
+				let lhs = a.expr_lhs(id);
+				if lhs.is_valid() {
+					write_expr(self, buf, lhs, max_depth, depth + 1);
+				} else {
+					write_typeref(a, buf, a.expr_layout_type(id));
+				}
+				push_byte(a, buf, ')');
+			}
+			.Offsetof => {
+				push_str(a, buf, "@of.offset(");
+				let lhs = a.expr_lhs(id);
+				if lhs.is_valid() {
+					write_expr(self, buf, lhs, max_depth, depth + 1);
+				} else {
+					write_typeref(a, buf, a.expr_layout_type(id));
+				}
+				push_str(a, buf, ", .");
+				push_str(a, buf, a.expr_member(id));
+				push_byte(a, buf, ')');
+			}
+			.TypeValue => {
+				push_str(a, buf, "@of.type(");
+				write_typeref(a, buf, a.expr_layout_type(id));
+				push_byte(a, buf, ')');
+			}
+			.NameOfTag => {
+				push_str(a, buf, "@of.name.tag(");
+				write_expr(self, buf, a.expr_lhs(id), max_depth, depth + 1);
+				push_byte(a, buf, ')');
+			}
+			.SrcFile => push_str(a, buf, "@src.file()"),
+			.SrcLine => push_str(a, buf, "@src.line()"),
+			.SrcFn => push_str(a, buf, "@src.fn()"),
+			.SrcColumn => push_str(a, buf, "@src.column()"),
+			.RtTrap => push_str(a, buf, "@rt.trap()"),
+			.ModEntry => push_str(a, buf, "@of.mod.entry()"),
+			.VariadicSplice => push_str(a, buf, "..."),
+			.If => push_str(a, buf, "if ..."),
+			.Match => push_str(a, buf, "match ..."),
+			.Block => push_str(a, buf, "{ ... }"),
+			_ => push_str(a, buf, "<expr>")
+		}
+		if paren {
+			push_byte(a, buf, ')');
+		}
+	}
+}
+
 fn sema_numeric_compatible(
 	a *front.aosoa.AoSoAContext,
 	expected ?*mut middle.types.StType,
@@ -490,6 +1004,7 @@ impl SemaContext {
 		let prev_macro_loc = self.macro_call_loc;
 		let ret *mut middle.types.StType = fn_type.return_type();
 
+		let caller_scope_depth = self.scopes.scopes.len;
 		let _ = self.scopes.enter();
 		self.push_macro_substitutions(sym);
 		let count = a.fn_generic_params(fd).len cast usize;
@@ -521,6 +1036,8 @@ impl SemaContext {
 			if i < (args.len cast usize) {
 				let arg front.aosoa.ExprId = .{ raw = a.span_get(args, i) };
 				if arg.is_valid() {
+					local.macro_arg_expr = arg;
+					local.macro_arg_scope_depth = caller_scope_depth;
 					if a.expr_kind(arg) == .StringLit {
 						local.comptime_str_val = a.expr_str_val(arg);
 						local.loc = a.expr_loc(arg);
@@ -1230,6 +1747,29 @@ impl SemaContext {
 				};
 				a.set_expr_int_val(e, if sloc.column > 0 { sloc.column cast u64 } else { 0 });
 				return self.tx.usize_t;
+			}
+			.Stringify => {
+				let args = a.expr_args(e);
+				let arg0 front.aosoa.ExprId = if args.len == 1 {
+					.{ raw = a.span_get(args, 0) }
+				} else {
+					front.aosoa.null_id.EXPR
+				};
+				if args.len != 1 || arg0.is_null() {
+					front.log.report(
+						self.diag,
+						front.log.Level.Error,
+						eloc,
+						"@syn.stringify expects one expression argument",
+						front.log.DiagCode.InvalidCall
+					);
+					return self.tx.poison_t;
+				}
+				let mut buf = front.aosoa.ValList<u8>.empty();
+				syn_stringify.write_expr(self, &buf, arg0, self.scopes.scopes.len, 0);
+				let text = if buf.len > 0 { buf.data[0..buf.len] } else { "" };
+				a.set_expr_str_val(e, text);
+				return self.tx.slice(self.tx.uint(8), false, false);
 			}
 			.RtTrap => return self.tx.never_t,
 			.AtomicLoad | .AtomicStore | .AtomicSwap | .AtomicCas | .AtomicCasWeak

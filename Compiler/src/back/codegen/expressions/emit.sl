@@ -446,7 +446,7 @@ pub mod emit {
 				}
 				return string_slice(cg, sval);
 			}
-			.SrcFile | .SrcFn => {
+			.SrcFile | .SrcFn | .Stringify => {
 				return string_slice(cg, a.expr_str_val(e));
 			}
 			.SrcLine | .SrcColumn => {

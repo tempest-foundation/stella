@@ -214,7 +214,25 @@ pub mod clone {
 				ctx.set_expr_rhs(c, expr(ctx, ctx.expr_rhs(id)));
 				ctx.set_expr_index_low(c, expr(ctx, ctx.expr_index_low(id)));
 			}
-			.Call | .StructLit | .TupleLit | .ArrayLit | .SrcEmbed | .Stringify | .DiagWarn
+			.Stringify => {
+				let s = ctx.expr_str_val(id);
+				if s.len > 0 {
+					ctx.set_expr_str_val(c, s);
+				}
+				let args = ctx.expr_args(id);
+				if args.len > 0 {
+					let mut abuf ValList<u32>;
+					abuf.init();
+					for let mut i usize = 0; i < (args.len cast usize); i += 1 {
+						let _ = abuf.push(
+							&ctx.arena,
+							expr(ctx, .{ raw = ctx.span_get(args, i) }).raw
+						);
+					}
+					ctx.set_expr_args(c, ctx.push_u32_span(abuf.data[0..abuf.len]));
+				}
+			}
+			.Call | .StructLit | .TupleLit | .ArrayLit | .SrcEmbed | .DiagWarn
 				| .DiagErr => {
 				ctx.set_expr_lhs(c, expr(ctx, ctx.expr_lhs(id)));
 				let args = ctx.expr_args(id);

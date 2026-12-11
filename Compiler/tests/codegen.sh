@@ -1775,3 +1775,49 @@ grep -Eq 'attributes #[0-9]+ = \{[^}]*alwaysinline' "$work_dir/opt_inline.ll"
 grep -Eq 'attributes #[0-9]+ = \{[^}]*noinline' "$work_dir/opt_inline.ll"
 "$compiler" "$work_dir/opt_inline.sl" "$std_include" --opt.base=perf.high "--build.output=$work_dir/opt_inline_bin"
 "$work_dir/opt_inline_bin"
+
+# @syn.stringify turns expressions and macro arguments into compile-time []u8 strings
+cat > "$work_dir/syn_stringify.sl" << 'EOF'
+import "std/str.sl";
+
+const let TOP_STR []u8 = @syn.stringify(1 + 2);
+
+macro show_cond(cond bool) []u8 {
+	@syn.stringify(cond)
+}
+
+macro inner_str(x i32) []u8 {
+	@syn.stringify(x)
+}
+
+macro outer_str(x i32) []u8 {
+	inner_str!(x + 1)
+}
+
+macro first_vararg(...) []u8 {
+	@syn.stringify(...[0])
+}
+
+pub fn main() u8 {
+	let a i32 = 3;
+	let b i32 = 4;
+	if !std.str.eq(TOP_STR, "1 + 2") {
+		return 1;
+	}
+	if !std.str.eq(@syn.stringify((a + b) * 2), "(a + b) * 2") {
+		return 2;
+	}
+	if !std.str.eq(show_cond!(a + 1 == b), "a + 1 == b") {
+		return 3;
+	}
+	if !std.str.eq(outer_str!(a * 2), "a * 2 + 1") {
+		return 4;
+	}
+	if !std.str.eq(first_vararg!(b - a, a), "b - a") {
+		return 5;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/syn_stringify.sl" "$std_include" "--build.output=$work_dir/syn_stringify_bin"
+"$work_dir/syn_stringify_bin"

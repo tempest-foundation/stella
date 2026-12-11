@@ -363,7 +363,7 @@ pub mod eval {
 				let s []u8 = ctx.expr_str_val(e);
 				return make_const.string(if s.len > 0 { s } else { ctx.expr_loc(e).file });
 			}
-			.SrcFn => {
+			.SrcFn | .Stringify => {
 				return make_const.string(ctx.expr_str_val(e));
 			}
 			.SrcLine => {

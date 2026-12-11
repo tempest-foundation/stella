@@ -634,7 +634,8 @@ impl SemaContext {
 								0
 							});
 						gty = self.tx.array_of(elem, slen);
-					} else if ik == front.aosoa.ExprKind.SrcEmbed {
+					} else if ik == front.aosoa.ExprKind.SrcEmbed
+						|| ik == front.aosoa.ExprKind.Stringify {
 						let _ = self.check_expr(ginit, null);
 						gty = self.tx.array_of(elem, a.expr_str_val(ginit).len);
 					}
@@ -662,6 +663,10 @@ impl SemaContext {
 				sym.is_imported = is_imported;
 				sym.is_mutable = is_m;
 				if is_c && ginit.is_valid() {
+					if a.expr_kind(ginit) == front.aosoa.ExprKind.Stringify
+						&& a.expr_str_val(ginit).len == 0 {
+						let _ = self.check_expr(ginit, gty);
+					}
 					let cv = self.eval_const(ginit);
 					if cv.kind != middle.sema.const_eval.ConstKind.Invalid {
 						sym.has_const_value = true;

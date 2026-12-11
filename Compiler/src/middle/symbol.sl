@@ -85,7 +85,11 @@ pub struct Symbol {
 	/// Stores the `inferred_var` field (inferred var).
 	pub inferred_var front.aosoa.VarDeclId,
 	/// Stores the local variable declaration ID when applicable.
-	pub local_var front.aosoa.VarDeclId
+	pub local_var front.aosoa.VarDeclId,
+	/// Stores the caller argument expression when bound as a macro parameter.
+	pub macro_arg_expr front.aosoa.ExprId,
+	/// Scope depth at the macro call site for hygienic `@syn.stringify` expansion.
+	pub macro_arg_scope_depth usize
 }
 
 /// Symbol-mangling helpers.
@@ -473,7 +477,9 @@ impl Symbol {
 			comptime_str_val = "",
 			comptime_type_value = null,
 			inferred_var = front.aosoa.null_id.decl.VAR,
-			local_var = front.aosoa.null_id.decl.VAR
+			local_var = front.aosoa.null_id.decl.VAR,
+			macro_arg_expr = front.aosoa.null_id.EXPR,
+			macro_arg_scope_depth = 0
 		}
 	}
 }
@@ -632,6 +638,19 @@ impl ScopeStack {
 	pub fn lookup_local(self *ScopeStack, name []u8, min_depth usize) ?*mut Symbol {
 		let mut i = self.scopes.len;
 		for i > min_depth {
+			i -= 1;
+			let sym ?*mut Symbol = scope.lookup_in(self.scopes.data[i], name);
+			if sym != null {
+				return sym;
+			}
+		}
+		null
+	}
+
+	/// Looks up `name` in scopes strictly below `max_depth`.
+	pub fn lookup_below(self *ScopeStack, name []u8, max_depth usize) ?*mut Symbol {
+		let mut i = if max_depth < self.scopes.len { max_depth } else { self.scopes.len };
+		for i > 0 {
 			i -= 1;
 			let sym ?*mut Symbol = scope.lookup_in(self.scopes.data[i], name);
 			if sym != null {

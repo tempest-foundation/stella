@@ -513,8 +513,9 @@ pub mod emit {
 					false
 				);
 			} else if ginit.is_valid()
-				&& (a.expr_kind(ginit) == front.aosoa.ExprKind.StringLit || a.expr_kind(ginit)
-				== front.aosoa.ExprKind.SrcEmbed) {
+				&& (a.expr_kind(ginit) == front.aosoa.ExprKind.StringLit
+				|| a.expr_kind(ginit) == front.aosoa.ExprKind.SrcEmbed
+				|| a.expr_kind(ginit) == front.aosoa.ExprKind.Stringify) {
 				let s []u8 = a.expr_str_val(ginit);
 				let st_u *mut middle.types.StType = middle.types.underlying(st_ty);
 				if st_u.kind == middle.types.TypeKind.Array {

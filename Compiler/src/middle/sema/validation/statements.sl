@@ -981,7 +981,8 @@ impl SemaContext {
 								});
 							vty = self.tx.array_of(elem, slen);
 							has_vty = true;
-						} else if ik == front.aosoa.ExprKind.SrcEmbed {
+						} else if ik == front.aosoa.ExprKind.SrcEmbed
+							|| ik == front.aosoa.ExprKind.Stringify {
 							let _ = self.check_expr(vinit, null);
 							vty = self.tx.array_of(elem, a.expr_str_val(vinit).len);
 							has_vty = true;

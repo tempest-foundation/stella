@@ -1511,3 +1511,10 @@ $[opt.inline, !opt.inline]
 fn f(x i32) i32 { x + 1 }
 fn main() u8 { f(1) cast u8 }
 ' "E_INVALID_ATTRIBUTE"
+
+expect_sema_err "stringify_missing_arg" '
+fn main() u8 {
+	let _ = @syn.stringify();
+	0
+}
+' "E_INVALID_CALL"

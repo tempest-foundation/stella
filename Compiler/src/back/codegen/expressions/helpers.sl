@@ -1135,7 +1135,7 @@ pub mod escape {
 					expr(cg, a.expr_rhs(e));
 				}
 				.VariantInit | .StructLit | .TupleLit | .ArrayLit
-					| .SrcEmbed | .Stringify | .DiagWarn | .DiagErr
+					| .DiagWarn | .DiagErr
 					| .AtomicLoad | .AtomicStore | .AtomicSwap
 					| .AtomicCas | .AtomicCasWeak | .AtomicFetchAdd
 					| .AtomicFetchSub | .AtomicFetchAnd | .AtomicFetchOr
