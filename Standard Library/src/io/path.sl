@@ -1,10 +1,10 @@
 mod std.io.path;
-import "std/arch/fs.sl";
 import "std/err.sl";
+import "std/os/fs.sl";
 import "std/str/c.sl";
 
 fn separator() u8 {
-	std.arch.fs.path_separator()
+	std.os.fs.path_separator()
 }
 
 fn copy_bytes(output [*]mut u8, source [*]u8, start usize, length usize, at usize) {
@@ -216,5 +216,5 @@ pub export fn current_directory(
 	capacity usize,
 	length_out *mut usize
 ) std.err.Code {
-	std.arch.fs.dir.current(output, capacity, length_out)
+	std.os.fs.dir.current(output, capacity, length_out)
 }

@@ -1,8 +1,8 @@
 mod std.net;
 import "./endpoint.sl";
-import "std/arch/net.sl";
 import "std/err.sl";
 import "std/io/io.sl";
+import "std/os/net.sl";
 
 /// Supported transport socket families.
 pub enum SocketKind u8 {
@@ -26,7 +26,7 @@ impl std.io.Reader for Socket {
 		if buffer.len == 0 {
 			return .Ok(0);
 		}
-		let res = std.arch.net.receive(self.handle, buffer.ptr, buffer.len);
+		let res = std.os.net.receive(self.handle, buffer.ptr, buffer.len);
 		if res < 0 {
 			let code_val = -res;
 			return .Err((code_val cast u8) cast _);
@@ -44,7 +44,7 @@ impl std.io.Writer for Socket {
 		if buffer.len == 0 {
 			return .Ok(0);
 		}
-		let res = std.arch.net.send(self.handle, buffer.ptr, buffer.len);
+		let res = std.os.net.send(self.handle, buffer.ptr, buffer.len);
 		if res < 0 {
 			let code_val = -res;
 			return .Err((code_val cast u8) cast _);
@@ -59,7 +59,7 @@ impl std.io.Closer for Socket {
 		if self.handle < 0 {
 			return .BadFileDescriptor;
 		}
-		let res = std.arch.net.close(self.handle);
+		let res = std.os.net.close(self.handle);
 		self.handle = -1;
 		if res < 0 {
 			let code_val = -res;
@@ -73,9 +73,9 @@ impl std.io.Closer for Socket {
 pub export fn create(kind SocketKind) std.err.Result<Socket, std.err.Code> {
 	let mut handle = -(std.err.Code.InvalidArgument cast isize);
 	if kind == .Tcp {
-		handle = std.arch.net.socket(1);
+		handle = std.os.net.socket(1);
 	} else if kind == .Udp {
-		handle = std.arch.net.socket(2);
+		handle = std.os.net.socket(2);
 	}
 	if handle < 0 {
 		let code_val = -handle;
@@ -89,7 +89,7 @@ pub export fn bind(sock *Socket, address Ipv4Address) std.err.Code {
 	if sock.handle < 0 {
 		return .BadFileDescriptor;
 	}
-	let res isize = std.arch.net.bind(
+	let res isize = std.os.net.bind(
 		sock.handle,
 		address.a,
 		address.b,
@@ -109,7 +109,7 @@ pub export fn listen(sock *Socket, backlog i32 = 128) std.err.Code {
 	if sock.handle < 0 {
 		return .BadFileDescriptor;
 	}
-	let res = std.arch.net.listen(sock.handle, backlog);
+	let res = std.os.net.listen(sock.handle, backlog);
 	if res < 0 {
 		let code_val = -res;
 		return (code_val cast u8) cast _;
@@ -127,9 +127,9 @@ pub export fn accept(
 	}
 	let mut handle isize = 0;
 	if address_out == null {
-		handle = std.arch.net.accept(sock.handle, null, null, null, null, null);
+		handle = std.os.net.accept(sock.handle, null, null, null, null, null);
 	} else {
-		handle = std.arch.net.accept(
+		handle = std.os.net.accept(
 			sock.handle,
 			&address_out.a,
 			&address_out.b,
@@ -150,7 +150,7 @@ pub export fn connect(sock *Socket, address Ipv4Address) std.err.Code {
 	if sock.handle < 0 {
 		return .BadFileDescriptor;
 	}
-	let res isize = std.arch.net.connect(
+	let res isize = std.os.net.connect(
 		sock.handle,
 		address.a,
 		address.b,
@@ -167,17 +167,17 @@ pub export fn connect(sock *Socket, address Ipv4Address) std.err.Code {
 
 /// Sends bytes over a connected stream socket.
 pub export fn send(sock *Socket, buffer [*]u8, length usize) isize {
-	std.arch.net.send(sock.handle, buffer, length)
+	std.os.net.send(sock.handle, buffer, length)
 }
 
 /// Receives bytes from a connected stream socket.
 pub export fn receive(sock *Socket, buffer [*]mut u8, length usize) isize {
-	std.arch.net.receive(sock.handle, buffer, length)
+	std.os.net.receive(sock.handle, buffer, length)
 }
 
 /// Sends bytes to an explicit IPv4 destination endpoint.
-pub export fn send_to(sock *Socket, buffer *u8, length usize, address Ipv4Address) isize {
-	std.arch.net.send_to(
+pub export fn send_to(sock *Socket, buffer [*]u8, length usize, address Ipv4Address) isize {
+	std.os.net.send_to(
 		sock.handle,
 		buffer,
 		length,
@@ -192,14 +192,23 @@ pub export fn send_to(sock *Socket, buffer *u8, length usize, address Ipv4Addres
 /// Receives bytes and peer endpoint from a datagram socket.
 pub export fn receive_from(
 	sock *Socket,
-	buffer *mut u8,
+	buffer [*]mut u8,
 	length usize,
 	address_out ?*mut Ipv4Address
 ) isize {
 	if address_out == null {
-		return std.arch.net.receive_from(sock.handle, buffer, length, null, null, null, null, null);
+		return std.os.net.receive_from(
+			sock.handle,
+			buffer,
+			length,
+			null,
+			null,
+			null,
+			null,
+			null
+		);
 	}
-	std.arch.net.receive_from(
+	std.os.net.receive_from(
 		sock.handle,
 		buffer,
 		length,

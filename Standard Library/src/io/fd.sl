@@ -1,9 +1,9 @@
 mod std.io.fd;
 import "./fs.sl";
 import "./io.sl";
-import "std/arch/fs.sl";
-import "std/arch/io.sl";
 import "std/err.sl";
+import "std/os/fs.sl";
+import "std/os/io.sl";
 
 /// A borrowed native descriptor. Its owner remains responsible for closing it.
 pub struct Descriptor {
@@ -37,7 +37,7 @@ impl Descriptor {
 		if self.handle < 0 {
 			return false;
 		}
-		match std.arch.fs.stat(self.handle) {
+		match std.os.fs.stat(self.handle) {
 			.Ok(info) => info.kind == .CharacterDevice,
 			.Err(_) => false
 		}
@@ -50,7 +50,7 @@ impl std.io.Reader for Descriptor {
 		if self.handle < 0 {
 			return .Err(.BadFileDescriptor);
 		}
-		std.arch.io.read(self.handle, buffer.ptr, buffer.len)
+		std.os.io.read(self.handle, buffer.ptr, buffer.len)
 	}
 }
 
@@ -60,6 +60,6 @@ impl std.io.Writer for Descriptor {
 		if self.handle < 0 {
 			return .Err(.BadFileDescriptor);
 		}
-		std.arch.io.write(self.handle, buffer.ptr, buffer.len)
+		std.os.io.write(self.handle, buffer.ptr, buffer.len)
 	}
 }

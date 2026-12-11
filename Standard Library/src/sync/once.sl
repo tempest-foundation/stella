@@ -1,5 +1,5 @@
 mod std.sync;
-import "std/arch/sync.sl";
+import "std/os/sync.sl";
 
 mod once_state {
 	pub export const let INCOMPLETE u32 = 0;
@@ -34,11 +34,11 @@ impl Once {
 		) {
 			func();
 			@atomic.store(&self.state, std.sync.once_state.COMPLETE, release);
-			let _ = std.arch.sync.futex.wake(&self.state, FUTEX_WAKE_ALL);
+			let _ = std.os.sync.futex.wake(&self.state, FUTEX_WAKE_ALL);
 			return;
 		}
 		for @atomic.load(&self.state, acquire) != std.sync.once_state.COMPLETE {
-			let _ = std.arch.sync.futex.wait(&self.state, std.sync.once_state.RUNNING);
+			let _ = std.os.sync.futex.wait(&self.state, std.sync.once_state.RUNNING);
 		}
 	}
 }

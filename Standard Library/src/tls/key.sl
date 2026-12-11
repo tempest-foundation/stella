@@ -1,8 +1,8 @@
 mod std.tls;
-import "std/arch/mem.sl";
-import "std/arch/tls.sl";
 import "std/err.sl";
 import "std/mem/page.sl";
+import "std/os/mem.sl";
+import "std/os/tls.sl";
 import "std/sync/mutex.sl";
 
 /// Maximum number of dynamic TLS keys supported per process.
@@ -13,27 +13,27 @@ pub export const let DESTRUCTOR_ITERATIONS usize = 4;
 
 /// Initializes TLS for the calling thread if not already set.
 pub export fn init(argc usize = 0, argv ?**u8 = null) std.err.Code {
-	std.arch.tls.init(argc, argv)
+	std.os.tls.init(argc, argv)
 }
 
 /// Reports whether the calling thread has an initialized thread pointer.
 pub export fn is_initialized() bool {
-	std.arch.tls.get() != 0
+	std.os.tls.get() != 0
 }
 
 /// Returns the current thread's architecture thread pointer.
 pub export fn thread_pointer() usize {
-	std.arch.tls.get()
+	std.os.tls.get()
 }
 
 /// Allocates and initializes a static TLS block + TCB for a new thread.
 pub export fn alloc() std.err.Result<usize, std.err.Code> {
-	std.arch.tls.alloc()
+	std.os.tls.alloc()
 }
 
 /// Frees a thread TLS block previously allocated by `std.tls.alloc`.
 pub export fn free(tp usize) {
-	std.arch.tls.free(tp);
+	std.os.tls.free(tp);
 }
 
 /// Handle to a dynamically allocated thread-local storage key.
@@ -186,7 +186,7 @@ impl Key {
 		let target_slots *mut ThreadSlots = if found_slots != null {
 			found_slots
 		} else {
-			let raw ?*mut u8 = std.arch.mem.alloc(std.mem.page.SIZE);
+			let raw ?*mut u8 = std.os.mem.alloc(std.mem.page.SIZE);
 			if raw == null {
 				g_slots_lock.unlock();
 				return .CannotAllocateMemory;
@@ -252,5 +252,5 @@ pub export fn run_destructors() {
 	g_slots_lock.lock();
 	thread_slots.remove(slots);
 	g_slots_lock.unlock();
-	std.arch.mem.free(slots cast *u8, std.mem.page.SIZE);
+	std.os.mem.free(slots cast *u8, std.mem.page.SIZE);
 }

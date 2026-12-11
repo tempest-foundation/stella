@@ -1,3 +1,4 @@
+import "arch_test.sl";
 import "harness.sl";
 import "std/str.sl";
 
@@ -6,5 +7,6 @@ pub fn main() u8 {
 	let mut s = tests.harness.Suite.init();
 	s.check(std.str.eq("stella", "stella"), "smoke: str.eq equal");
 	s.check(!std.str.eq("stella", "other"), "smoke: str.eq unequal");
+	tests.arch.run(&s);
 	s.finish()
 }

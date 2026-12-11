@@ -1,68 +1,13 @@
 mod std.arch.sync;
 
-mod syscall_number {
-	pub export const let FUTEX u64 = 98;
-}
-
-mod futex_op {
-	pub export const let WAIT u32 = 0;
-	pub mod private {
-		pub export const let WAIT u32 = 128;
-		pub export const let WAKE u32 = 129;
-	}
-}
-
 /// Signals to the CPU that the current thread is in a spin-wait loop.
+$opt.inline
 pub export fn relax() {
+	// RISC-V Zihintpause `pause` HINT (encodes as a benign fence/NOP without Zihintpause).
 	asm volatile {
-		"nop"
+		".insn 0x0100000f"
 		:
 		:
 		: "memory"
 	};
-}
-
-/// Low-level Linux futex operations.
-pub mod futex {
-	/// Waits on a futex word if `*addr == expected`.
-	pub export fn wait(addr *u32, expected u32) isize {
-		let mut result isize = 0;
-		asm volatile {
-			"ecall"
-			: "=a0" (result)
-			: "{a7}" (std.arch.sync.syscall_number.FUTEX), "{a0}" (addr),
-			"{a1}" (std.arch.sync.futex_op.private.WAIT), "{a2}" (expected),
-			"{a3}" (0), "{a4}" (0), "{a5}" (0)
-			: "memory"
-		};
-		result
-	}
-
-	/// Waits on a shared futex word if `*addr == expected` (e.g. `CLONE_CHILD_CLEARTID`).
-	pub export fn wait_shared(addr *u32, expected u32) isize {
-		let mut result isize = 0;
-		asm volatile {
-			"ecall"
-			: "=a0" (result)
-			: "{a7}" (std.arch.sync.syscall_number.FUTEX), "{a0}" (addr),
-			"{a1}" (std.arch.sync.futex_op.WAIT), "{a2}" (expected),
-			"{a3}" (0), "{a4}" (0), "{a5}" (0)
-			: "memory"
-		};
-		result
-	}
-
-	/// Wakes up to `count` threads waiting on `addr`.
-	pub export fn wake(addr *u32, count u32) isize {
-		let mut result isize = 0;
-		asm volatile {
-			"ecall"
-			: "=a0" (result)
-			: "{a7}" (std.arch.sync.syscall_number.FUTEX), "{a0}" (addr),
-			"{a1}" (std.arch.sync.futex_op.private.WAKE), "{a2}" (count),
-			"{a3}" (0), "{a4}" (0), "{a5}" (0)
-			: "memory"
-		};
-		result
-	}
 }

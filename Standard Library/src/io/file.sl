@@ -1,9 +1,9 @@
 mod std.io.file;
 import "./fs.sl";
-import "std/arch/fs.sl";
-import "std/arch/io.sl";
 import "std/err.sl";
 import "std/io/io.sl";
+import "std/os/fs.sl";
+import "std/os/io.sl";
 
 /// An open file and its owned native handle.
 $!diag.discard("close or pass owned File handle")
@@ -52,7 +52,7 @@ pub export fn open(
 		&& (raw & (OpenFlags.Write cast u32)) == 0) {
 		return .Err(.InvalidArgument);
 	}
-	let handle = std.err.try!(std.arch.fs.open(path, raw, permissions));
+	let handle = std.err.try!(std.os.fs.open(path, raw, permissions));
 	.Ok(.{ handle = handle })
 }
 
@@ -65,7 +65,7 @@ impl std.io.Reader for File {
 		if buffer.len == 0 {
 			return .Ok(0);
 		}
-		let count = std.err.try!(std.arch.io.read(self.handle, buffer.ptr, buffer.len));
+		let count = std.err.try!(std.os.io.read(self.handle, buffer.ptr, buffer.len));
 		if count > buffer.len {
 			return .Err(.InputOutputError);
 		}
@@ -82,7 +82,7 @@ impl std.io.Writer for File {
 		if buffer.len == 0 {
 			return .Ok(0);
 		}
-		let count = std.err.try!(std.arch.io.write(self.handle, buffer.ptr, buffer.len));
+		let count = std.err.try!(std.os.io.write(self.handle, buffer.ptr, buffer.len));
 		if count > buffer.len {
 			return .Err(.InputOutputError);
 		}
@@ -103,7 +103,7 @@ impl std.io.Seeker for File {
 		if whence cast u8 > std.io.SeekWhence.End cast u8 {
 			return .Err(.InvalidArgument);
 		}
-		std.arch.fs.seek(self.handle, offset, whence cast _)
+		std.os.fs.seek(self.handle, offset, whence cast _)
 	}
 }
 
@@ -113,7 +113,7 @@ impl std.io.Sync for File {
 		if !valid_file(self) {
 			return .BadFileDescriptor;
 		}
-		std.arch.fs.sync(self.handle)
+		std.os.fs.sync(self.handle)
 	}
 }
 
@@ -123,7 +123,7 @@ impl std.io.Closer for File {
 		if !valid_file(self) {
 			return .BadFileDescriptor;
 		}
-		let code = std.arch.io.close(self.handle);
+		let code = std.os.io.close(self.handle);
 		if code == .Success || code == .InterruptedSystemCall {
 			self.handle = CLOSED_HANDLE;
 		}
@@ -136,5 +136,5 @@ pub export fn stat(file *File) std.err.Result<std.io.fs.Info, std.err.Code> {
 	if !valid_file(file) {
 		return .Err(.BadFileDescriptor);
 	}
-	std.arch.fs.stat(file.handle)
+	std.os.fs.stat(file.handle)
 }

@@ -1,7 +1,7 @@
 mod std.mem.page;
 import "./allocator.sl";
-import "std/arch/mem.sl";
 import "std/err.sl";
+import "std/os/mem.sl";
 
 /// Virtual memory page size in bytes.
 pub export const let SIZE usize = 4096;
@@ -32,7 +32,7 @@ impl std.mem.Allocator for Allocator {
 			.None => return .Err(.CannotAllocateMemory)
 		}
 		if align <= SIZE {
-			let raw ?*mut u8 = std.arch.mem.alloc(aligned_size);
+			let raw ?*mut u8 = std.os.mem.alloc(aligned_size);
 			if raw == null {
 				return .Err(.CannotAllocateMemory);
 			}
@@ -43,7 +43,7 @@ impl std.mem.Allocator for Allocator {
 			return .Err(.CannotAllocateMemory);
 		}
 		let total = aligned_size + align;
-		let raw ?*mut u8 = std.arch.mem.alloc(total);
+		let raw ?*mut u8 = std.os.mem.alloc(total);
 		if raw == null {
 			return .Err(.CannotAllocateMemory);
 		}
@@ -52,19 +52,19 @@ impl std.mem.Allocator for Allocator {
 		match std.mem.align.up(base, align) {
 			.Some(v) => aligned_addr = v,
 			.None => {
-				std.arch.mem.free(raw, total);
+				std.os.mem.free(raw, total);
 				return .Err(.CannotAllocateMemory);
 			}
 		}
 		let prefix = aligned_addr - base;
 		if prefix > 0 {
-			std.arch.mem.free(raw, prefix);
+			std.os.mem.free(raw, prefix);
 		}
 		let tail_start = aligned_addr + aligned_size;
 		let end = base + total;
 		if end > tail_start {
 			let tail_ptr *u8 = ((raw cast [*]u8) + (tail_start - base)) cast _;
-			std.arch.mem.free(tail_ptr, end - tail_start);
+			std.os.mem.free(tail_ptr, end - tail_start);
 		}
 		.Ok(((raw cast [*]mut u8) + prefix) cast _)
 	}
@@ -95,7 +95,7 @@ impl std.mem.Allocator for Allocator {
 		}
 		if new_aligned < old_aligned {
 			let tail *u8 = ((ptr cast [*]u8) + new_aligned) cast _;
-			std.arch.mem.free(tail, old_aligned - new_aligned);
+			std.os.mem.free(tail, old_aligned - new_aligned);
 			return true;
 		}
 		false
@@ -107,7 +107,7 @@ impl std.mem.Allocator for Allocator {
 			return;
 		}
 		match std.mem.align.up(size, SIZE) {
-			.Some(aligned_size) => std.arch.mem.free(ptr, aligned_size),
+			.Some(aligned_size) => std.os.mem.free(ptr, aligned_size),
 			.None => {}
 		}
 	}

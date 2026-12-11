@@ -1,5 +1,5 @@
 mod std.rt.start;
-import "std/arch/proc.sl";
+import "std/os/proc.sl";
 import "std/start.sl";
 
 /// Freestanding riscv64 process entry point.
@@ -14,5 +14,5 @@ pub export fn _start() {
 $[link.used, link.name]
 pub export fn rt_start(argc usize, argv **u8) {
 	let code u8 = std.start.dispatch!(argc, argv);
-	std.arch.proc.syscall.exit_group(code);
+	std.os.proc.exit(code);
 }

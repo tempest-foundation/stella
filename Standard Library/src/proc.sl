@@ -1,5 +1,4 @@
 mod std.proc;
-import "std/arch/proc.sl";
 import "std/collections.sl";
 import "std/env.sl";
 import "std/err.sl";
@@ -8,15 +7,16 @@ import "std/io/file.sl";
 import "std/io/fs.sl";
 import "std/io/out.sl";
 import "std/mem.sl";
+import "std/os/proc.sl";
 
 /// Terminates the process with the supplied exit code.
 pub export fn exit(code u8) {
-	std.arch.proc.exit(code);
+	std.os.proc.exit(code);
 }
 
 /// Abnormally terminates the process.
 pub export fn abort() never {
-	std.arch.proc.abort();
+	std.os.proc.abort();
 }
 
 /// Abnormally terminates the process with a panic message and source location.
@@ -81,9 +81,9 @@ mod run {
 			envp = ptrs.as_slice().ptr;
 		}
 		if async {
-			return std.arch.proc.env.spawn(program, argv, envp);
+			return std.os.proc.env.spawn(program, argv, envp);
 		}
-		std.arch.proc.env.exec(program, argv, envp)
+		std.os.proc.env.exec(program, argv, envp)
 	}
 
 	pub fn in_path(program []u8, argv [*]?[*]u8, async bool) isize {
@@ -151,7 +151,7 @@ mod run {
 
 /// Creates a child process, returning `0` in the child and the child PID in the parent.
 pub export fn fork() isize {
-	std.arch.proc.fork()
+	std.os.proc.fork()
 }
 
 /// Spawns `program` with `argv` (NULL-terminated), returning the child PID.
@@ -163,12 +163,12 @@ pub export fn spawn(program [*]u8, argv [*]?[*]u8) isize {
 pub mod wait {
 	/// Waits for child `child` and returns its exit status.
 	pub export fn pid(child isize) isize {
-		std.arch.proc.wait.pid(child)
+		std.os.proc.wait.pid(child)
 	}
 
 	/// Waits for any child process and returns its exit status, storing its PID in `out_pid`.
 	pub export fn any(out_pid *mut isize) isize {
-		std.arch.proc.wait.any(out_pid)
+		std.os.proc.wait.any(out_pid)
 	}
 }
 
@@ -196,5 +196,5 @@ pub mod in_path {
 /// environment; if it is terminated by a signal, the result is 128 plus the
 /// signal number.
 pub export fn shell(command [*]u8) isize {
-	std.arch.proc.shell(command)
+	std.os.proc.shell(command)
 }

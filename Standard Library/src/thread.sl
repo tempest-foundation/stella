@@ -1,10 +1,10 @@
 mod std.thread;
-import "std/arch/mem.sl";
-import "std/arch/sync.sl";
-import "std/arch/thread.sl";
 import "std/err.sl";
 import "std/mem/allocator.sl";
 import "std/mem/page.sl";
+import "std/os/mem.sl";
+import "std/os/sync.sl";
+import "std/os/thread.sl";
 import "std/tls.sl";
 
 /// Default stack size allocated for spawned threads (2 MiB).
@@ -58,7 +58,7 @@ fn trampoline(raw_state *mut u8) {
 			let stack_base = state.stack_base cast *u8;
 			let stack_size = state.stack_size;
 			std.tls.free(tp);
-			std.arch.thread.exit_unmap(stack_base, stack_size);
+			std.os.thread.exit_unmap(stack_base, stack_size);
 		}
 	}
 }
@@ -81,7 +81,7 @@ pub fn spawn<T>(
 	if aligned_stack < std.mem.page.SIZE * 4 {
 		aligned_stack = std.mem.page.SIZE * 4;
 	}
-	let raw_stack ?*mut u8 = std.arch.mem.alloc(aligned_stack);
+	let raw_stack ?*mut u8 = std.os.mem.alloc(aligned_stack);
 	if raw_stack == null {
 		return .Err(.CannotAllocateMemory);
 	}
@@ -90,7 +90,7 @@ pub fn spawn<T>(
 	match std.tls.alloc() {
 		.Ok(tp) => tls_tp = tp,
 		.Err(e) => {
-			std.arch.mem.free(raw_stack cast _, aligned_stack);
+			std.os.mem.free(raw_stack cast _, aligned_stack);
 			return .Err(e);
 		}
 	}
@@ -108,7 +108,7 @@ pub fn spawn<T>(
 	state.arg = arg cast _;
 
 	let stack_top *mut u8 = state cast _;
-	let tid_res isize = std.arch.thread.clone(
+	let tid_res isize = std.os.thread.clone(
 		CLONE_THREAD_FLAGS,
 		stack_top,
 		&state.tid_futex,
@@ -119,7 +119,7 @@ pub fn spawn<T>(
 	);
 	if tid_res < 0 {
 		std.tls.free(tls_tp);
-		std.arch.mem.free(raw_stack cast _, aligned_stack);
+		std.os.mem.free(raw_stack cast _, aligned_stack);
 		return .Err(.ResourceTemporarilyUnavailable);
 	}
 	.Ok(.{ tid = tid_res cast _, state = state })
@@ -143,10 +143,10 @@ impl Thread {
 			if cur == 0 {
 				break;
 			}
-			let _ = std.arch.sync.futex.wait_shared(&state.tid_futex, cur);
+			let _ = std.os.sync.futex.wait_shared(&state.tid_futex, cur);
 		}
 		std.tls.free(state.tls_tp);
-		std.arch.mem.free(state.stack_base cast _, state.stack_size);
+		std.os.mem.free(state.stack_base cast _, state.stack_size);
 		.Success
 	}
 
@@ -174,10 +174,10 @@ impl Thread {
 			acquire
 		) {
 			for @atomic.load(&state.tid_futex, acquire) != 0 {
-				std.arch.thread.yield_now();
+				std.os.thread.yield_now();
 			}
 			std.tls.free(state.tls_tp);
-			std.arch.mem.free(state.stack_base cast _, state.stack_size);
+			std.os.mem.free(state.stack_base cast _, state.stack_size);
 		}
 		.Success
 	}
@@ -185,10 +185,10 @@ impl Thread {
 
 /// Yields the processor to another runnable thread.
 pub export fn yield_now() {
-	std.arch.thread.yield_now();
+	std.os.thread.yield_now();
 }
 
 /// Returns the kernel thread ID (TID) of the calling thread.
 pub export fn current_id() usize {
-	std.arch.thread.current_id()
+	std.os.thread.current_id()
 }

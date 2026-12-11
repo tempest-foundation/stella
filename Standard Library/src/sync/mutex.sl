@@ -1,5 +1,6 @@
 mod std.sync;
 import "std/arch/sync.sl";
+import "std/os/sync.sl";
 
 mod lock_state {
 	pub export const let UNLOCKED u32 = 0;
@@ -45,7 +46,7 @@ impl Mutex {
 		}
 		for @atomic.swap(&self.state, std.sync.lock_state.CONTENDED, acquire)
 			!= std.sync.lock_state.UNLOCKED {
-			let _ = std.arch.sync.futex.wait(&self.state, std.sync.lock_state.CONTENDED);
+			let _ = std.os.sync.futex.wait(&self.state, std.sync.lock_state.CONTENDED);
 		}
 	}
 
@@ -64,7 +65,7 @@ impl Mutex {
 	pub export fn unlock(self *mut Self) {
 		if @atomic.fetch_sub(&self.state, 1, release) != std.sync.lock_state.LOCKED {
 			@atomic.store(&self.state, std.sync.lock_state.UNLOCKED, release);
-			let _ = std.arch.sync.futex.wake(&self.state, 1);
+			let _ = std.os.sync.futex.wake(&self.state, 1);
 		}
 	}
 }

@@ -1,9 +1,9 @@
 mod std.io.dir;
 import "./fs.sl";
-import "std/arch/fs.sl";
-import "std/arch/io.sl";
 import "std/err.sl";
 import "std/io/io.sl";
+import "std/os/fs.sl";
+import "std/os/io.sl";
 
 /// An open directory and its owned native handle.
 $!diag.discard("close or pass owned Directory handle")
@@ -28,7 +28,7 @@ fn valid_directory(directory *Directory) bool {
 
 /// Opens a directory at `path` and returns its handle or an error.
 pub export fn open(path [*]u8) std.err.Result<Directory, std.err.Code> {
-	let handle = std.err.try!(std.arch.fs.dir.open(path));
+	let handle = std.err.try!(std.os.fs.dir.open(path));
 	.Ok(.{ handle = handle })
 }
 
@@ -42,7 +42,7 @@ pub export fn next(
 	if !valid_directory(directory) {
 		return .BadFileDescriptor;
 	}
-	std.arch.fs.dir.next(
+	std.os.fs.dir.next(
 		directory.handle,
 		name_buffer,
 		name_capacity,
@@ -57,7 +57,7 @@ impl std.io.Closer for Directory {
 		if !valid_directory(self) {
 			return .BadFileDescriptor;
 		}
-		let code = std.arch.io.close(self.handle);
+		let code = std.os.io.close(self.handle);
 		if code == .Success || code == .InterruptedSystemCall {
 			self.handle = CLOSED_HANDLE;
 		}
@@ -67,20 +67,20 @@ impl std.io.Closer for Directory {
 
 /// Creates a directory with the requested permissions.
 pub export fn create(path [*]u8, permissions u32) std.err.Code {
-	std.arch.fs.dir.create(path, permissions)
+	std.os.fs.dir.create(path, permissions)
 }
 
 /// Removes a file or directory at `path`.
 pub export fn remove(path [*]u8) std.err.Code {
-	std.arch.fs.remove(path)
+	std.os.fs.remove(path)
 }
 
 /// Retrieves metadata for a path, optionally following symbolic links.
 pub export fn stat(path [*]u8, follow_links bool) std.err.Result<std.io.fs.Info, std.err.Code> {
-	std.arch.fs.stat_path(path, follow_links)
+	std.os.fs.stat_path(path, follow_links)
 }
 
 /// Renames a filesystem entry.
 pub export fn rename(old_path [*]u8, new_path [*]u8) std.err.Code {
-	std.arch.fs.rename(old_path, new_path)
+	std.os.fs.rename(old_path, new_path)
 }
