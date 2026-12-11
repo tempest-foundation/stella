@@ -66,6 +66,7 @@ pub mod declare_fn {
 		apply.fn_attr.abi(cg, fn_val, ty);
 		apply.fn_attr.naked(cg, a, a.fn_attrs(entry.fn_decl), fn_val);
 		apply.fn_attr.pure(cg, a, a.fn_attrs(entry.fn_decl), fn_val);
+		apply.fn_attr.inline_hint(cg, a, a.fn_attrs(entry.fn_decl), fn_val);
 		let fs back.codegen.expressions.FnSlot = .{
 			name = entry.sym.mangled,
 			fn_val = fn_val,
@@ -117,6 +118,12 @@ pub mod declare_fn {
 						fn_val
 					);
 					apply.fn_attr.pure(
+						cg,
+						cg.sema.aosoa,
+						cg.sema.aosoa.fn_attrs(ginst.origin_fn),
+						fn_val
+					);
+					apply.fn_attr.inline_hint(
 						cg,
 						cg.sema.aosoa,
 						cg.sema.aosoa.fn_attrs(ginst.origin_fn),

@@ -1505,3 +1505,9 @@ fn main() () {
 	let _fp = f;
 }
 ' "E_INVALID_CONSTANT"
+
+expect_sema_err "opt_inline_conflict" '
+$[opt.inline, !opt.inline]
+fn f(x i32) i32 { x + 1 }
+fn main() u8 { f(1) cast u8 }
+' "E_INVALID_ATTRIBUTE"

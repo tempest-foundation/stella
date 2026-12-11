@@ -1721,3 +1721,57 @@ pub fn main() u8 {
 EOF
 "$compiler" "$work_dir/src_builtins.sl" "$std_include" "--build.output=$work_dir/src_builtins_bin"
 "$work_dir/src_builtins_bin"
+
+# $opt.inline and $!opt.inline lower to LLVM alwaysinline and noinline across functions, methods, and generics
+cat > "$work_dir/opt_inline.sl" << 'EOF'
+$opt.inline
+fn inlined_add(a i32, b i32) i32 {
+	a + b
+}
+
+$!opt.inline
+fn never_inline_sub(a i32, b i32) i32 {
+	a - b
+}
+
+$opt.inline
+fn gen_id<T>(x T) T {
+	x
+}
+
+struct Box {
+	v i32
+}
+
+impl Box {
+	$opt.inline
+	fn get(self *Self) i32 {
+		self.v
+	}
+
+	$!opt.inline
+	fn get_cold(self *Self) i32 {
+		self.v + 1
+	}
+}
+
+pub fn main() u8 {
+	let b = Box { v = 10 };
+	let x = inlined_add(b.get(), gen_id<i32>(5));
+	let y = never_inline_sub(x, b.get_cold());
+	if y != 4 {
+		return 1;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/opt_inline.sl" --emit.ir "--build.output=$work_dir/opt_inline.ll"
+grep -Eq 'define .*@"[^"]*inlined_add[^"]*".*#[0-9]+' "$work_dir/opt_inline.ll"
+grep -Eq 'define .*@"[^"]*never_inline_sub[^"]*".*#[0-9]+' "$work_dir/opt_inline.ll"
+grep -Eq 'define .*@"[^"]*gen_id[^"]*".*#[0-9]+' "$work_dir/opt_inline.ll"
+grep -Eq 'define .*@"[^"]*Box\.get[^"]*".*#[0-9]+' "$work_dir/opt_inline.ll"
+grep -Eq 'define .*@"[^"]*Box\.get_cold[^"]*".*#[0-9]+' "$work_dir/opt_inline.ll"
+grep -Eq 'attributes #[0-9]+ = \{[^}]*alwaysinline' "$work_dir/opt_inline.ll"
+grep -Eq 'attributes #[0-9]+ = \{[^}]*noinline' "$work_dir/opt_inline.ll"
+"$compiler" "$work_dir/opt_inline.sl" "$std_include" --opt.base=perf.high "--build.output=$work_dir/opt_inline_bin"
+"$work_dir/opt_inline_bin"

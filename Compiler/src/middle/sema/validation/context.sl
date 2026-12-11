@@ -689,6 +689,20 @@ pub mod attr {
 		false
 	}
 
+	/// Returns true if `attrs` contains a negated `$!<name>` attribute.
+	pub fn has_negated(ctx *front.aosoa.AoSoAContext, attrs front.aosoa.SpanU32, name []u8) bool {
+		if attrs.len == 0 {
+			return false;
+		}
+		for let mut i usize = 0; i < (attrs.len cast usize); i += 1 {
+			let a front.aosoa.AttrId = .{ raw = ctx.span_get(attrs, i) };
+			if ctx.attr_negated(a) && std.str.eq(ctx.attr_name(a), name) {
+				return true;
+			}
+		}
+		false
+	}
+
 	/// Executes `extract_abi_attr` (extract abi attr).
 	pub fn abi(
 		diag *mut front.log.DiagState,
@@ -894,6 +908,8 @@ pub mod validate {
 		if attr_span.len == 0 {
 			return;
 		}
+		let mut seen_opt_inline = false;
+		let mut seen_opt_noinline = false;
 		for let mut i usize = 0; i < (attr_span.len cast usize); i += 1 {
 			let a front.aosoa.AttrId = .{ raw = ctx.span_get(attr_span, i) };
 			let name []u8 = ctx.attr_name(a);
@@ -915,9 +931,25 @@ pub mod validate {
 				}
 				continue;
 			}
-			if std.str.eq(name, "fn.tail") || std.str.eq(name, "opt.inline") {
+			if std.str.eq(name, "fn.tail") {
 				if argc != 0 {
 					report_invalid(diag, loc, "attribute does not take arguments");
+				}
+				continue;
+			}
+			if std.str.eq(name, "opt.inline") {
+				if argc != 0 {
+					report_invalid(diag, loc, "attribute does not take arguments");
+				} else if neg {
+					if seen_opt_inline {
+						report_invalid(diag, loc, "cannot combine $opt.inline and $!opt.inline");
+					}
+					seen_opt_noinline = true;
+				} else {
+					if seen_opt_noinline {
+						report_invalid(diag, loc, "cannot combine $opt.inline and $!opt.inline");
+					}
+					seen_opt_inline = true;
 				}
 				continue;
 			}

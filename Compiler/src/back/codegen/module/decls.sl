@@ -97,6 +97,23 @@ pub mod apply {
 			with_enum_val(cg, fn_val, (~(0 cast u32)), c"memory", 6, 0);
 		}
 
+		/// Applies LLVM `alwaysinline` or `noinline` when `$opt.inline` or `$!opt.inline` is set.
+		pub fn inline_hint(
+			cg *mut back.codegen.expressions.CodegenState,
+			a *front.aosoa.AoSoAContext,
+			attrs front.aosoa.SpanU32,
+			fn_val bind.llvm.core.Value
+		) {
+			if back.codegen.expressions.is_empty_ll.val(fn_val) || attrs.len == 0 {
+				return;
+			}
+			if middle.sema.validation.attr.has(a, attrs, "opt.inline") {
+				enum_attr(cg, fn_val, (~(0 cast u32)), c"alwaysinline", 12);
+			} else if middle.sema.validation.attr.has_negated(a, attrs, "opt.inline") {
+				enum_attr(cg, fn_val, (~(0 cast u32)), c"noinline", 8);
+			}
+		}
+
 		/// Applies LLVM's `captures(none)` attribute to parameter index `p_idx` (1-based).
 		pub fn captures_none(
 			cg *mut back.codegen.expressions.CodegenState,
@@ -391,6 +408,7 @@ pub mod in_mod {
 		apply.fn_attr.sanitize(a, a.fn_attrs(fn_d), fn_val);
 		apply.fn_attr.naked(cg, a, a.fn_attrs(fn_d), fn_val);
 		apply.fn_attr.pure(cg, a, a.fn_attrs(fn_d), fn_val);
+		apply.fn_attr.inline_hint(cg, a, a.fn_attrs(fn_d), fn_val);
 		apply.fn_attr.used(cg, a, a.fn_attrs(fn_d), fn_val);
 		let sec []u8 = find_attr_val(a, a.fn_attrs(fn_d), "link.section");
 		if sec.len > 0 {
