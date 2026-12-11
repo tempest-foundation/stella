@@ -19,10 +19,15 @@ pub export fn abort() never {
 	std.arch.proc.abort();
 }
 
-/// Abnormally terminates the process on an unrecoverable panic.
-pub export fn panic(msg []u8) never {
-	std.io.eprint!("Panic: {}\n", msg);
+/// Abnormally terminates the process with a panic message and source location.
+pub export fn panic(msg []u8, file []u8, line usize, func []u8) never {
+	std.io.eprint!("panic: {}\n  --> {}:{}\n   in {}\n", msg, file, line, func);
 	@rt.trap();
+}
+
+/// Terminates the process on an unrecoverable panic.
+pub macro panic(msg []u8) never {
+	std.proc.panic(msg, @src.file(), @src.line(), @src.fn());
 }
 
 mod run {
