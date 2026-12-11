@@ -18,11 +18,11 @@ import "middle/resolver.sl";
 import "middle/sema/bounds_check.sl";
 import "middle/sema/validation.sl";
 import "middle/symbol.sl";
-import "std/arch/io.sl";
 import "std/collections.sl";
 import "std/err.sl";
 import "std/io.sl";
 import "std/mem.sl";
+import "std/os/io.sl";
 import "std/proc.sl";
 import "std/str.sl";
 
@@ -792,7 +792,7 @@ fn run_batch(base_opts *driver.cli.CliOptions, diag *mut front.log.DiagState) u8
 		return 0;
 	}
 	let mut fds [2]i32;
-	if std.arch.io.pipe(&fds) != .Success {
+	if std.os.io.pipe(&fds) != .Success {
 		for let mut i usize = 0; i < uslice.len; i += 1 {
 			let u = uslice[i];
 			if !compile_unit(base_opts, u.input, u.output, u.iface, u.reloc, u.cpu) {
@@ -805,9 +805,9 @@ fn run_batch(base_opts *driver.cli.CliOptions, diag *mut front.log.DiagState) u8
 	let wfd = fds[1] cast isize;
 	for let mut i usize = 0; i < uslice.len; i += 1 {
 		let idx_val = i cast u32;
-		let _ = std.arch.io.write(wfd, (&idx_val) cast [*]u8, 4);
+		let _ = std.os.io.write(wfd, (&idx_val) cast [*]u8, 4);
 	}
-	let _ = std.arch.io.close(wfd);
+	let _ = std.os.io.close(wfd);
 
 	let mut pids = std.collections.Vector<isize, std.mem.page.Allocator>.init(
 		front.token.page_allocator()
@@ -816,14 +816,14 @@ fn run_batch(base_opts *driver.cli.CliOptions, diag *mut front.log.DiagState) u8
 	for let mut w usize = 0; w < workers; w += 1 {
 		let pid = std.proc.fork();
 		if pid < 0 {
-			let _ = std.arch.io.close(rfd);
+			let _ = std.os.io.close(rfd);
 			return 1;
 		}
 		if pid == 0 {
 			for {
 				let mut idx_val u32 = 0;
 				let mut got usize = 0;
-				match std.arch.io.read(rfd, (&idx_val) cast [*]mut u8, 4) {
+				match std.os.io.read(rfd, (&idx_val) cast [*]mut u8, 4) {
 					.Ok(n) => got = n,
 					.Err(_) => break
 				}
@@ -835,12 +835,12 @@ fn run_batch(base_opts *driver.cli.CliOptions, diag *mut front.log.DiagState) u8
 					std.proc.exit(1);
 				}
 			}
-			let _ = std.arch.io.close(rfd);
+			let _ = std.os.io.close(rfd);
 			std.proc.exit(0);
 		}
 		let _ = pids.push(pid);
 	}
-	let _ = std.arch.io.close(rfd);
+	let _ = std.os.io.close(rfd);
 	let pslice = pids.as_slice();
 	let mut failed = false;
 	for let mut w usize = 0; w < pslice.len; w += 1 {

@@ -1,7 +1,7 @@
 mod unistd;
 import "errno.sl";
-import "std/arch/io.sl";
 import "std/err.sl";
+import "std/os/io.sl";
 import "std/proc.sl";
 import "stdlib/env.sl";
 import "sys/linux.sl";
@@ -65,7 +65,7 @@ export fn read(fd types.int, buf *mut opaque, count types.size_t) types.ssize_t 
 	if fd < 0 {
 		return set_errno_from_code(.BadFileDescriptor) cast _;
 	}
-	match std.arch.io.read(fd cast _, buf cast _, count) {
+	match std.os.io.read(fd cast _, buf cast _, count) {
 		.Ok(n) => n cast _,
 		.Err(code) => set_errno_from_code(code) cast _
 	}
@@ -77,7 +77,7 @@ export fn write(fd types.int, buf *opaque, count types.size_t) types.ssize_t {
 	if fd < 0 {
 		return set_errno_from_code(.BadFileDescriptor) cast _;
 	}
-	match std.arch.io.write(fd cast _, buf cast _, count) {
+	match std.os.io.write(fd cast _, buf cast _, count) {
 		.Ok(n) => n cast _,
 		.Err(code) => set_errno_from_code(code) cast _
 	}
@@ -89,7 +89,7 @@ export fn close(fd types.int) types.int {
 	if fd < 0 {
 		return set_errno_from_code(.BadFileDescriptor);
 	}
-	let code = std.arch.io.close(fd cast _);
+	let code = std.os.io.close(fd cast _);
 	if code == .Success {
 		return 0;
 	}

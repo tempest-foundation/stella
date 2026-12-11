@@ -1,5 +1,5 @@
 mod assert;
-import "std/arch/io.sl";
+import "std/os/io.sl";
 import "std/proc.sl";
 import "types.sl";
 
@@ -9,7 +9,7 @@ mod out {
 		if len == 0 {
 			return;
 		}
-		let _ = std.arch.io.write(2, bytes, len);
+		let _ = std.os.io.write(2, bytes, len);
 	}
 
 	/// Writes a NUL-terminated string `s` to stderr.

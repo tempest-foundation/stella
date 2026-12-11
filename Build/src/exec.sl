@@ -1,11 +1,11 @@
 mod build.exec;
 import "./fs.sl";
 import "./types.sl";
-import "std/arch/proc.sl";
 import "std/collections.sl";
 import "std/env.sl";
 import "std/io.sl";
 import "std/mem.sl";
+import "std/os/proc.sl";
 import "std/proc.sl";
 import "std/str.sl";
 
@@ -591,7 +591,7 @@ pub mod runner {
 					c_args.deinit();
 					return b.dry_run;
 				}
-				let pid = std.arch.proc.env.spawn(stellac_cstr, c_args.as_slice().ptr, envp);
+				let pid = std.os.proc.env.spawn(stellac_cstr, c_args.as_slice().ptr, envp);
 				c_args.deinit();
 				if pid < 0 || std.proc.wait.pid(pid) != 0 {
 					return false;
@@ -639,7 +639,7 @@ pub mod runner {
 						}
 						continue;
 					}
-					let pid = std.arch.proc.env.spawn(stellac_cstr, c_args.as_slice().ptr, envp);
+					let pid = std.os.proc.env.spawn(stellac_cstr, c_args.as_slice().ptr, envp);
 					c_args.deinit();
 					if pid < 0 {
 						batch_failed = true;
