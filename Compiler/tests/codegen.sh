@@ -1821,3 +1821,122 @@ pub fn main() u8 {
 EOF
 "$compiler" "$work_dir/syn_stringify.sl" "$std_include" "--build.output=$work_dir/syn_stringify_bin"
 "$work_dir/syn_stringify_bin"
+
+# Generic impl methods and functions re-resolve function-pointer params across instantiations
+cat > "$work_dir/generic_fn_param_mod.sl" << 'EOF'
+mod gmod;
+
+pub enum Opt<T> u8 {
+	None,
+	Some(T)
+}
+
+impl<T> Opt<T> {
+	pub fn filter(self Self, pred fn(*T) bool) Opt<T> {
+		match self {
+			.Some(v) => if pred(&v) { .Some(v) } else { .None },
+			.None => .None
+		}
+	}
+
+	pub fn unwrap_or_else(self Self, f fn() T) T {
+		match self {
+			.Some(v) => v,
+			.None => f()
+		}
+	}
+}
+
+pub fn apply_fn<T>(x T, f fn(T) T) T {
+	f(x)
+}
+EOF
+
+cat > "$work_dir/generic_fn_param.sl" << 'EOF'
+import "generic_fn_param_mod.sl";
+
+enum LocalOpt<T> u8 {
+	None,
+	Some(T)
+}
+
+impl<T> LocalOpt<T> {
+	fn filter(self Self, pred fn(*T) bool) LocalOpt<T> {
+		match self {
+			.Some(v) => if pred(&v) { .Some(v) } else { .None },
+			.None => .None
+		}
+	}
+
+	fn unwrap_or_else(self Self, f fn() T) T {
+		match self {
+			.Some(v) => v,
+			.None => f()
+		}
+	}
+}
+
+fn is_even_i32(x *i32) bool {
+	(*x % 2) == 0
+}
+
+fn is_big_u64(x *u64) bool {
+	*x > 100
+}
+
+fn fallback_i32() i32 {
+	42
+}
+
+fn fallback_u64() u64 {
+	999
+}
+
+fn inc_i32(x i32) i32 {
+	x + 1
+}
+
+fn double_u64(x u64) u64 {
+	x * 2
+}
+
+pub fn main() u8 {
+	let a LocalOpt<i32> = .Some(4);
+	if a.filter(is_even_i32).unwrap_or_else(fallback_i32) != 4 {
+		return 1;
+	}
+	let b LocalOpt<i32> = .Some(5);
+	if b.filter(is_even_i32).unwrap_or_else(fallback_i32) != 42 {
+		return 2;
+	}
+	let c LocalOpt<u64> = .Some(200);
+	if c.filter(is_big_u64).unwrap_or_else(fallback_u64) != 200 {
+		return 3;
+	}
+	let d LocalOpt<u64> = .Some(10);
+	if d.filter(is_big_u64).unwrap_or_else(fallback_u64) != 999 {
+		return 4;
+	}
+	let ia gmod.Opt<i32> = .Some(6);
+	if ia.filter(is_even_i32).unwrap_or_else(fallback_i32) != 6 {
+		return 5;
+	}
+	let ib gmod.Opt<u64> = .Some(5);
+	if ib.filter(is_big_u64).unwrap_or_else(fallback_u64) != 999 {
+		return 6;
+	}
+	if gmod.apply_fn<i32>(10, inc_i32) != 11 {
+		return 7;
+	}
+	if gmod.apply_fn<u64>(25, double_u64) != 50 {
+		return 8;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/generic_fn_param.sl" "--src.include=$work_dir" "--build.output=$work_dir/generic_fn_param_bin" 2>"$work_dir/generic_fn_param.stderr"
+if grep -q "unused parameter" "$work_dir/generic_fn_param.stderr"; then
+	cat "$work_dir/generic_fn_param.stderr" >&2
+	exit 1
+fi
+"$work_dir/generic_fn_param_bin"

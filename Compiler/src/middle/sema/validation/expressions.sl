@@ -3625,6 +3625,7 @@ impl SemaContext {
 				let args = a.expr_args(e);
 				let arg_len = args.len cast usize;
 				let is_macro_call = a.expr_flag(e, front.aosoa.expr_flag.is_call.MACRO);
+				let mut pre_callee_ty ?*mut middle.types.StType = null;
 				if lhs.is_valid() && a.expr_kind(lhs) == front.aosoa.ExprKind.Ident
 					&& a.expr_path(lhs).len == 1 {
 					let lhsp = a.expr_path(lhs);
@@ -3803,8 +3804,11 @@ impl SemaContext {
 								}
 								arg_tys_probe.free_array();
 								sym = best_sym;
+								sym.used = true;
+								let sym_ty *mut middle.types.StType = self.symbol_type(sym);
 								a.set_expr_sema_sym(lhs, sym cast *opaque);
-								a.set_expr_sema_ty(lhs, self.symbol_type(sym) cast *opaque);
+								a.set_expr_sema_ty(lhs, sym_ty cast *opaque);
+								pre_callee_ty = sym_ty;
 							}
 						}
 						}
@@ -4913,25 +4917,6 @@ impl SemaContext {
 								}
 								return finalize_call_const_check(self, e, mu.return_type());
 							}
-						}
-					}
-				}
-				let mut pre_callee_ty ?*mut middle.types.StType = null;
-				if lhs.is_valid() && a.expr_kind(lhs) == front.aosoa.ExprKind.Ident
-					&& a.expr_sema_sym(lhs) != null {
-					let mut skip_pre = false;
-					if self.generic_subst.len > 0 && self.current_self_ty != null
-						&& a.expr_path(lhs).len == 1 {
-						let lp = a.expr_path(lhs);
-						let name0 = a.str(.{ raw = a.span_get(lp, 0) });
-						if self.scopes.lookup(name0) == null {
-							skip_pre = true;
-						}
-					}
-					if !skip_pre {
-						let pre_ty ?*opaque = a.expr_sema_ty(lhs);
-						if pre_ty != null {
-							pre_callee_ty = (pre_ty mutcast) cast *mut middle.types.StType;
 						}
 					}
 				}
