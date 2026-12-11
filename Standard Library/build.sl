@@ -8,6 +8,22 @@ fn has_prefix(s []u8, prefix []u8) bool {
 	s.len >= prefix.len && std.str.eq(s[0..prefix.len], prefix)
 }
 
+fn concat_str(alloc *mut std.mem.page.Allocator, a []u8, b []u8) []u8 {
+	match alloc.alloc(a.len + b.len, 1) {
+		.Ok(raw) => {
+			let dst = raw cast [*]mut u8;
+			if a.len > 0 {
+				std.mem.copy(dst, a.ptr, a.len);
+			}
+			if b.len > 0 {
+				std.mem.copy(dst + a.len, b.ptr, b.len);
+			}
+			dst[0..(a.len + b.len)]
+		}
+		.Err(_) => ""
+	}
+}
+
 fn triple_for_arch(arch []u8) []u8 {
 	if std.str.eq(arch, "aarch64") {
 		return "aarch64-linux-gnu";
@@ -116,6 +132,21 @@ pub fn main(argc usize, argv [*][*]u8) u8 {
 	let shared_lib = build.add.lib.shared(&b, "stellalib.so.0");
 	configure_std_lib(shared_lib, src_slice, inc_dir, triple);
 	shared_lib.soname = "stellalib.so.0";
+
+	let test_bin = build.fs.path.join(&b.alloc, b.build_dir, "std_tests");
+	let test_compile = build.add.test_command(&b, "compile std_tests");
+	test_compile.arg("env");
+	test_compile.arg(concat_str(&b.alloc, "STELLA_RUNTIME_PATH=", b.build_dir));
+	test_compile.arg(b.stellac);
+	test_compile.arg("tests/main.sl");
+	test_compile.arg("--src.no-auto-include");
+	test_compile.arg(concat_str(&b.alloc, "--src.include=", inc_dir));
+	test_compile.arg("--src.include=tests");
+	test_compile.arg("--link.mode=static");
+	test_compile.arg(concat_str(&b.alloc, "--build.output=", test_bin));
+
+	let test_run = build.add.test_command(&b, "run std_tests");
+	test_run.arg(test_bin);
 
 	let iface_arch = build.fs.path.join(
 		&b.alloc,
