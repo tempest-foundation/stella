@@ -137,18 +137,36 @@ pub enum Code u8 {
 	MemoryPageHasHardwareError,
 	NotSupportedParameterOrOption,
 	BufferTooSmall,
+	EndOfFile,
+	Overflow,
+	InvalidUtf8,
 	Unknown = 255
 }
 
-/// Helper functions for `Code`.
-pub mod code {
-	/// Returns true if `c` is `.Success`.
-	pub export fn is_ok(c Code) bool {
-		c == .Success
+impl Code {
+	/// Returns true if `self` is `.Success`.
+	$[opt.inline, fn.pure]
+	pub export fn is_ok(self Self) bool {
+		self == .Success
 	}
 
-	/// Returns true if `c` is not `.Success`.
-	pub export fn is_err(c Code) bool {
-		c != .Success
+	/// Returns true if `self` is not `.Success`.
+	$[opt.inline, fn.pure]
+	pub export fn is_err(self Self) bool {
+		self != .Success
+	}
+
+	/// Returns the symbolic variant name of `self`.
+	$[opt.inline, fn.pure]
+	pub export fn name(self Self) []u8 {
+		@of.name.tag(self)
+	}
+}
+
+/// Propagates a non-`.Success` `Code` to the enclosing function.
+pub macro try_code(code std.err.Code) {
+	let c std.err.Code = code;
+	if c != .Success {
+		return c;
 	}
 }

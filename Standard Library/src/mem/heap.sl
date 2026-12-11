@@ -25,17 +25,11 @@ struct Block {
 
 mod header_size {
 	pub fn block() usize {
-		std.err.option.unwrap_or(
-			std.mem.align.up(@of.size(Block), ALIGN),
-			@of.size(Block)
-		)
+		std.mem.align.up(@of.size(Block), ALIGN).unwrap_or(@of.size(Block))
 	}
 
 	pub fn chunk() usize {
-		std.err.option.unwrap_or(
-			std.mem.align.up(@of.size(Chunk), ALIGN),
-			@of.size(Chunk)
-		)
+		std.mem.align.up(@of.size(Chunk), ALIGN).unwrap_or(@of.size(Chunk))
 	}
 }
 
