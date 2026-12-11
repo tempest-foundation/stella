@@ -379,7 +379,6 @@ pub struct MouseButtonEvent {
 }
 
 /// Tagged union containing the common, window, keyboard, and mouse event views.
-$mem.repr(c)
 pub union Event {
 	event_type EventType,
 	common CommonEvent,
@@ -409,10 +408,10 @@ $[fn.abi(c), link.name]
 extern fn SDL_GetVersion() u32;
 
 $[fn.abi(c), link.name]
-extern fn SDL_GetError() *u8;
+extern fn SDL_GetError() [*]u8;
 
 $[fn.abi(c), link.name]
-extern fn SDL_SetAppMetadata(appname *u8, appversion *u8, appidentifier *u8) bool;
+extern fn SDL_SetAppMetadata(appname [*]u8, appversion [*]u8, appidentifier [*]u8) bool;
 
 $[fn.abi(c), link.name]
 extern fn SDL_IsMainThread() bool;
@@ -484,12 +483,12 @@ pub fn quit() { SDL_Quit(); }
 pub fn version() u32 { SDL_GetVersion() }
 
 /// Returns SDL's current error message as a NUL-terminated string.
-pub fn get_error() *u8 { SDL_GetError() }
+pub fn get_error() [*]u8 { SDL_GetError() }
 
 /// SDL global configuration setters.
 pub mod set {
 	/// Sets application metadata used by SDL and platform integrations.
-	pub fn app_metadata(appname *u8, appversion *u8, appidentifier *u8) bool {
+	pub fn app_metadata(appname [*]u8, appversion [*]u8, appidentifier [*]u8) bool {
 		SDL_SetAppMetadata(appname, appversion, appidentifier)
 	}
 

@@ -21,16 +21,16 @@ $[fn.abi(c), link.name]
 extern fn SDL_GetScancodeFromKey(key u32, modstate *mut bind.sdl.Keymod) bind.sdl.Scancode;
 
 $[fn.abi(c), link.name]
-extern fn SDL_GetScancodeFromName(name *u8) bind.sdl.Scancode;
+extern fn SDL_GetScancodeFromName(name [*]u8) bind.sdl.Scancode;
 
 $[fn.abi(c), link.name]
-extern fn SDL_GetScancodeName(scancode bind.sdl.Scancode) *u8;
+extern fn SDL_GetScancodeName(scancode bind.sdl.Scancode) [*]u8;
 
 $[fn.abi(c), link.name]
-extern fn SDL_GetKeyName(key u32) *u8;
+extern fn SDL_GetKeyName(key u32) [*]u8;
 
 $[fn.abi(c), link.name]
-extern fn SDL_GetKeyFromName(name *u8) u32;
+extern fn SDL_GetKeyFromName(name [*]u8) u32;
 
 $[fn.abi(c), link.name]
 extern fn SDL_StartTextInput(window *opaque) bool;
@@ -51,7 +51,7 @@ pub fn down(scancode bind.sdl.Scancode) bool {
 }
 
 /// Reports whether the key identified by name is currently held down.
-pub fn down_name(name *u8) bool {
+pub fn down_name(name [*]u8) bool {
 	let resolved = SDL_GetScancodeFromName(name);
 	if resolved cast i32 <= 0 { return false; }
 	down(resolved)
@@ -60,7 +60,7 @@ pub fn down_name(name *u8) bool {
 /// Scancode lookup helpers.
 pub mod from {
 	/// Converts a key name to an SDL scancode.
-	pub fn name(name *u8) bind.sdl.Scancode { SDL_GetScancodeFromName(name) }
+	pub fn name(name [*]u8) bind.sdl.Scancode { SDL_GetScancodeFromName(name) }
 
 	/// Converts a keycode and modifiers to an SDL scancode.
 	pub fn key(key u32, modstate *mut bind.sdl.Keymod) bind.sdl.Scancode {
@@ -69,7 +69,7 @@ pub mod from {
 }
 
 /// Returns the name associated with an SDL scancode.
-pub fn name(scancode bind.sdl.Scancode) *u8 { SDL_GetScancodeName(scancode) }
+pub fn name(scancode bind.sdl.Scancode) [*]u8 { SDL_GetScancodeName(scancode) }
 
 /// Keycode lookup and naming helpers.
 pub mod keycode {
@@ -85,11 +85,11 @@ pub mod keycode {
 		}
 
 		/// Converts a key name to a keycode.
-		pub fn name(name *u8) u32 { SDL_GetKeyFromName(name) }
+		pub fn name(name [*]u8) u32 { SDL_GetKeyFromName(name) }
 	}
 
 	/// Returns the name associated with a keycode.
-	pub fn name(key u32) *u8 { SDL_GetKeyName(key) }
+	pub fn name(key u32) [*]u8 { SDL_GetKeyName(key) }
 }
 
 /// Returns the current keyboard modifier state.

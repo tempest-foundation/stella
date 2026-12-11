@@ -4,7 +4,7 @@ import "./surface.sl";
 import "./window.sl";
 
 $[fn.abi(c), link.name]
-extern fn SDL_CreateRenderer(window *opaque, name ?*u8) *opaque;
+extern fn SDL_CreateRenderer(window *opaque, name ?[*]u8) *opaque;
 
 $[fn.abi(c), link.name]
 extern fn SDL_DestroyRenderer(renderer *opaque);
@@ -16,7 +16,7 @@ $[fn.abi(c), link.name]
 extern fn SDL_GetRenderWindow(renderer *opaque) *opaque;
 
 $[fn.abi(c), link.name]
-extern fn SDL_GetRendererName(renderer *opaque) *u8;
+extern fn SDL_GetRendererName(renderer *opaque) [*]u8;
 
 $[fn.abi(c), link.name]
 extern fn SDL_CreateTexture(
@@ -154,7 +154,7 @@ pub fn create(win *bind.sdl.window.Window) Renderer {
 pub mod create {
 	/// Creates a renderer for a window using a named backend.
 	$!diag.discard("destroy or use created Renderer")
-	pub fn named(win *bind.sdl.window.Window, name *u8) Renderer {
+	pub fn named(win *bind.sdl.window.Window, name [*]u8) Renderer {
 		.{ handle = SDL_CreateRenderer(win.handle, name) }
 	}
 
@@ -192,7 +192,7 @@ pub fn window(ren *Renderer) bind.sdl.window.Window {
 }
 
 /// Returns the backend name of a renderer.
-pub fn name(ren *Renderer) *u8 {
+pub fn name(ren *Renderer) [*]u8 {
 	SDL_GetRendererName(ren.handle)
 }
 

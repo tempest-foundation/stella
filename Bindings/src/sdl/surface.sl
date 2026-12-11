@@ -9,10 +9,10 @@ $[fn.abi(c), link.name]
 extern fn SDL_DestroySurface(surface *opaque);
 
 $[fn.abi(c), link.name]
-extern fn SDL_LoadBMP(file *u8) ?*opaque;
+extern fn SDL_LoadBMP(file [*]u8) ?*opaque;
 
 $[fn.abi(c), link.name]
-extern fn SDL_SaveBMP(surface *opaque, file *u8) bool;
+extern fn SDL_SaveBMP(surface *opaque, file [*]u8) bool;
 
 $[fn.abi(c), link.name]
 extern fn SDL_LockSurface(surface *opaque) bool;
@@ -54,7 +54,7 @@ pub fn create(width i32, height i32, format bind.sdl.PixelFormat) std.err.Option
 /// BMP surface I/O helpers.
 pub mod bmp {
 	/// Loads a BMP image from a file into a managed Surface.
-	pub fn load(file *u8) std.err.Option<Surface> {
+	pub fn load(file [*]u8) std.err.Option<Surface> {
 		let raw = SDL_LoadBMP(file);
 		if raw == null {
 			return .None;
@@ -63,7 +63,7 @@ pub mod bmp {
 	}
 
 	/// Saves a surface as a BMP image.
-	pub fn save(surf *Surface, file *u8) bool {
+	pub fn save(surf *Surface, file [*]u8) bool {
 		SDL_SaveBMP(surf.handle, file)
 	}
 }

@@ -3,7 +3,7 @@ import "./sdl.sl";
 import "std/err.sl";
 
 $[fn.abi(c), link.name]
-extern fn SDL_CreateWindow(title *u8, width i32, height i32, flags bind.sdl.WindowFlags) ?*opaque;
+extern fn SDL_CreateWindow(title [*]u8, width i32, height i32, flags bind.sdl.WindowFlags) ?*opaque;
 
 $[fn.abi(c), link.name]
 extern fn SDL_DestroyWindow(window *opaque);
@@ -18,10 +18,10 @@ $[fn.abi(c), link.name]
 extern fn SDL_GetWindowFlags(window *opaque) bind.sdl.WindowFlags;
 
 $[fn.abi(c), link.name]
-extern fn SDL_SetWindowTitle(window *opaque, title *u8) bool;
+extern fn SDL_SetWindowTitle(window *opaque, title [*]u8) bool;
 
 $[fn.abi(c), link.name]
-extern fn SDL_GetWindowTitle(window *opaque) *u8;
+extern fn SDL_GetWindowTitle(window *opaque) [*]u8;
 
 $[fn.abi(c), link.name]
 extern fn SDL_SetWindowPosition(window *opaque, x i32, y i32) bool;
@@ -62,7 +62,12 @@ impl bind.sdl.Disposable for Window {
 }
 
 /// Creates a window with the requested title, size, and flags.
-pub fn create(title *u8, width i32, height i32, flags bind.sdl.WindowFlags) std.err.Option<Window> {
+pub fn create(
+	title [*]u8,
+	width i32,
+	height i32,
+	flags bind.sdl.WindowFlags
+) std.err.Option<Window> {
 	let raw = SDL_CreateWindow(title, width, height, flags);
 	if raw == null {
 		return .None;
@@ -93,7 +98,7 @@ pub fn flags(win *Window) bind.sdl.WindowFlags { SDL_GetWindowFlags(win.handle) 
 /// Window property setters.
 pub mod set {
 	/// Sets a window's title.
-	pub fn title(win *Window, title *u8) bool { SDL_SetWindowTitle(win.handle, title) }
+	pub fn title(win *Window, title [*]u8) bool { SDL_SetWindowTitle(win.handle, title) }
 
 	/// Sets a window's position.
 	pub fn position(win *Window, x i32, y i32) bool { SDL_SetWindowPosition(win.handle, x, y) }
@@ -115,7 +120,7 @@ pub mod set {
 }
 
 /// Returns a window's title.
-pub fn title(win *Window) *u8 { SDL_GetWindowTitle(win.handle) }
+pub fn title(win *Window) [*]u8 { SDL_GetWindowTitle(win.handle) }
 
 /// Retrieves a window's position.
 pub fn position(win *Window, x *mut i32, y *mut i32) bool {
