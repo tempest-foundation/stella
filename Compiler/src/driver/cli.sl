@@ -69,7 +69,7 @@ pub fn push_unique_str(
 			return true;
 		}
 	}
-	std.err.code.is_ok(list.push(s))
+	list.push(s).is_ok()
 }
 
 /// Represents the `CliOptions` data structure.
