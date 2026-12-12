@@ -368,6 +368,7 @@ impl SemaContext {
 		let cond = a.stmt_cond(s);
 		let v = self.evaluate_expansion(cond, self.tx.bool_t);
 		if v.kind != .Bool && self.in_generic_def && self.expr_depends_on_generic(cond) {
+			self.saw_deferred_expansion = true;
 			return front.aosoa.null_id.STMT;
 		}
 		let chosen front.aosoa.StmtId = if v.kind != .Bool {

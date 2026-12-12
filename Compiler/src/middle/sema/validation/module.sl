@@ -85,8 +85,10 @@ impl SemaContext {
 		let prev_mt = self.current_fn_must_tail;
 		let prev_abi = self.current_fn_abi;
 		let prev_fn_name = self.current_fn_name;
+		let prev_deferred = self.saw_deferred_expansion;
 		self.in_fn_scope = true;
 		self.current_fn_name = a.fn_name(fn_d);
+		self.saw_deferred_expansion = false;
 		self.in_yield_scope = false;
 		self.current_yield_ty = null;
 		self.yield_inferred_ty = null;
@@ -218,8 +220,10 @@ impl SemaContext {
 		self.inferred_lit_syms.len = saved_lits;
 		self.inferred_lit_exprs.len = saved_lit_exprs;
 		self.inferred_lit_edges.len = saved_lit_edges;
-		for let mut i usize = 0; i < (params.len cast usize) && !self.in_imported_mod && !is_naked;
-			i += 1 {
+		for let mut i usize = 0; i < (params.len cast usize)
+			&& !self.in_imported_mod
+			&& !is_naked
+			&& !self.saw_deferred_expansion; i += 1 {
 			let pid front.aosoa.ParamId = .{ raw = a.span_get(params, i) };
 			let pname []u8 = a.param_name(pid);
 			if pname.len > 0 && pname[0] != ('_' cast u8) {
@@ -289,6 +293,7 @@ impl SemaContext {
 		self.current_fn_must_tail = prev_mt;
 		self.current_fn_abi = prev_abi;
 		self.current_fn_name = prev_fn_name;
+		self.saw_deferred_expansion = prev_deferred;
 		self.scopes.leave();
 		self.generic_subst.len = prev_subst;
 		self.in_generic_def = prev_in_gdef;

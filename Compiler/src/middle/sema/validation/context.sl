@@ -166,6 +166,8 @@ pub struct SemaContext {
 	pub in_imported_mod bool,
 	/// True while type-checking a generic function or impl body at definition time.
 	pub in_generic_def bool,
+	/// True when the active generic body skipped a generic-dependent `const if`.
+	pub saw_deferred_expansion bool,
 	/// Stores the `current_mod_path` field (current mod path).
 	pub current_mod_path ?*front.aosoa.ValList<[]u8>,
 	/// Stores the `generic_subst` field (generic subst).
@@ -277,6 +279,7 @@ impl SemaContext {
 			macro_call_loc = front.log.SourceLoc.empty(),
 			in_imported_mod = false,
 			in_generic_def = false,
+			saw_deferred_expansion = false,
 			current_mod_path = null,
 			generic_subst = front.aosoa.ValList<middle.sema.generics.GenericSubstEntry>.empty(),
 			imported_syms = front.aosoa.ValList<QualifiedSym>.empty(),

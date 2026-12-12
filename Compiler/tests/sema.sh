@@ -1518,3 +1518,33 @@ fn main() u8 {
 	0
 }
 ' "E_INVALID_CALL"
+
+# Generic function with deferred const if must not emit false unused-parameter warnings
+cat > "$work_dir/generic_const_if_used.sl" << 'EOF'
+fn widen<T u>(x T) u64 {
+	const if @of.bits(T) <= 32 {
+		x cast u64
+	} else {
+		x cast u64
+	}
+}
+pub fn main() u8 {
+	(widen<u16>(7) + widen<u64>(3)) cast u8
+}
+EOF
+"$compiler" "$work_dir/generic_const_if_used.sl" --emit.ir --diag.warn-error "--build.output=$work_dir/generic_const_if_used.ll"
+
+# Generic function without deferred const if still warns on genuinely unused parameters
+cat > "$work_dir/generic_unused_param.sl" << 'EOF'
+fn ignore_param<T u>(x T) u8 {
+	0
+}
+pub fn main() u8 {
+	ignore_param<u32>(1)
+}
+EOF
+if "$compiler" "$work_dir/generic_unused_param.sl" --emit.ir --diag.warn-error "--build.output=$work_dir/generic_unused_param.ll" 2>"$work_dir/generic_unused_param.err"; then
+	echo "expected unused parameter warning in generic_unused_param.sl" >&2
+	exit 1
+fi
+grep -q "unused parameter" "$work_dir/generic_unused_param.err"
