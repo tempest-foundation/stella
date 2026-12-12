@@ -2,6 +2,7 @@ import "arch_test.sl";
 import "debug_test.sl";
 import "err_test.sl";
 import "harness.sl";
+import "rt_test.sl";
 import "std/str.sl";
 
 /// Entry point for the Standard Library test suite.
@@ -12,5 +13,6 @@ pub fn main() u8 {
 	tests.arch.run(&s);
 	tests.debug.run(&s);
 	tests.err.run(&s);
+	tests.rt.run(&s);
 	s.finish()
 }

@@ -6,13 +6,18 @@ import "std/start.sl";
 $[fn.naked, link.name]
 pub export fn _start() {
 	asm volatile {
-		"pop %rdi\nmov %rsp, %rsi\nand $$-16, %rsp\ncall rt_start"
+		"pop %rdi
+	mov %rsp, %rsi
+	and $$-16, %rsp
+	call rt_start
+	ud2"
 	};
 }
 
-/// Dispatches to the entry module's `main` and terminates the process.
+/// Captures startup metadata, dispatches to `main`, and exits.
 $[link.used, link.name]
-pub export fn rt_start(argc usize, argv **u8) {
+pub export fn rt_start(argc usize, argv **u8) never {
+	std.start.init(argc, argv);
 	let code u8 = std.start.dispatch!(argc, argv);
 	std.os.proc.exit(code);
 }
