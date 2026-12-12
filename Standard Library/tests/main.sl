@@ -1,5 +1,6 @@
 import "arch_test.sl";
 import "bit_test.sl";
+import "char_test.sl";
 import "debug_test.sl";
 import "err_test.sl";
 import "harness.sl";
@@ -13,6 +14,7 @@ pub fn main() u8 {
 	s.check(!std.str.eq("stella", "other"), "smoke: str.eq unequal");
 	tests.arch.run(&s);
 	tests.bit.run(&s);
+	tests.char.run(&s);
 	tests.debug.run(&s);
 	tests.err.run(&s);
 	tests.rt.run(&s);
