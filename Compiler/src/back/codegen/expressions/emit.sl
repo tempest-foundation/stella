@@ -3368,6 +3368,10 @@ pub mod emit {
 						if (op_u.explicit_align cast u64) > res_val {
 							res_val = op_u.explicit_align cast u64;
 						}
+					} else if op_u.kind == middle.types.TypeKind.UInt
+						|| op_u.kind == middle.types.TypeKind.SInt
+						|| op_u.kind == middle.types.TypeKind.Float {
+						res_val = op_u.width cast u64;
 					} else {
 						res_val = bind.llvm.target.data.abi.size(&cg.lc.td, ll_ty) * 8;
 					}

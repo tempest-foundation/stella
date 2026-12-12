@@ -1230,6 +1230,18 @@ pub mod layout {
 		al
 	}
 
+	/// Computes the semantic bit width of `t` (`width` for numeric scalars, `size * 8` otherwise).
+	pub fn bits(t ?*mut StType, ptr_bytes usize) usize {
+		if t == null {
+			return 0;
+		}
+		let u *mut StType = underlying(t);
+		if u.kind == TypeKind.UInt || u.kind == TypeKind.SInt || u.kind == TypeKind.Float {
+			return u.width cast usize;
+		}
+		size(u, ptr_bytes) * 8
+	}
+
 	/// Executes `size_bytes` (type size bytes).
 	pub fn size(t ?*mut StType, ptr_bytes usize) usize {
 		if t == null {

@@ -1940,3 +1940,37 @@ if grep -q "unused parameter" "$work_dir/generic_fn_param.stderr"; then
 	exit 1
 fi
 "$work_dir/generic_fn_param_bin"
+
+# @of.bits returns exact bit width for arbitrary-width integers and floats
+cat > "$work_dir/bitsof_width.sl" << 'EOF'
+const let B1 usize = @of.bits(u1);
+const let B12 usize = @of.bits(u12);
+const let B24 usize = @of.bits(u24);
+const let BI12 usize = @of.bits(i12);
+
+fn gen_bits<T u>() usize {
+	const if @of.bits(T) == 12 {
+		12
+	} else {
+		@of.bits(T)
+	}
+}
+
+pub fn main() u8 {
+	if B1 != 1 || B12 != 12 || B24 != 24 || BI12 != 12 {
+		return 1;
+	}
+	if @of.bits(u1) != 1 || @of.bits(u12) != 12 || @of.bits(u24) != 24 || @of.bits(i12) != 12 {
+		return 2;
+	}
+	if @of.bits(u64) != 64 || @of.bits(u128) != 128 || @of.bits(f32) != 32 || @of.bits(f64) != 64 {
+		return 3;
+	}
+	if gen_bits<u12>() != 12 || gen_bits<u24>() != 24 || gen_bits<u64>() != 64 {
+		return 4;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/bitsof_width.sl" "--build.output=$work_dir/bitsof_width_bin"
+"$work_dir/bitsof_width_bin"

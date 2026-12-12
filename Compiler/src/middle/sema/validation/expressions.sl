@@ -2036,7 +2036,7 @@ impl SemaContext {
 						} else if ek == front.aosoa.ExprKind.Alignof {
 							middle.types.layout.align(sot, ptr_bytes) cast u64
 						} else {
-							(middle.types.layout.size(sot, ptr_bytes) * 8) cast u64
+							middle.types.layout.bits(sot, ptr_bytes) cast u64
 						};
 						a.set_expr_int_val(e, cval);
 						a.set_expr_flag(e, front.aosoa.expr_flag.CONSTANT_LENGTH, true);
