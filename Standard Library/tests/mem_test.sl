@@ -1,0 +1,158 @@
+mod tests.mem;
+import "harness.sl";
+import "std/mem.sl";
+
+struct EmptyZst {}
+
+/// Runs unit tests for `std.mem` byte ops, alignment, and allocator helpers.
+pub fn run(s *mut tests.harness.Suite) {
+	// Alignment helpers.
+	s.check(!std.mem.is_valid_align(0), "mem: align 0 invalid");
+	s.check(std.mem.is_valid_align(1) && std.mem.is_valid_align(16), "mem: align 1,16 valid");
+	s.check(!std.mem.is_valid_align(3) && !std.mem.is_valid_align(24), "mem: align 3,24 invalid");
+	s.check(std.mem.align.up(0, 16).unwrap() == 0, "mem: align.up(0, 16)");
+	s.check(std.mem.align.up(1, 16).unwrap() == 16, "mem: align.up(1, 16)");
+	s.check(std.mem.align.up(16, 16).unwrap() == 16, "mem: align.up(16, 16)");
+	s.check(std.mem.align.up(std.mem.MAX_USIZE, 16).is_none(), "mem: align.up overflow");
+	s.check(std.mem.align.up(8, 3).is_none(), "mem: align.up invalid align");
+	s.check(std.mem.align.down(31, 16).unwrap() == 16, "mem: align.down(31, 16)");
+	s.check(std.mem.align.down(16, 0).is_none(), "mem: align.down invalid align");
+
+	// copy / set / zero / eq / cmp across aligned & misaligned offsets and lengths > 4 words.
+	let mut a [128]u8;
+	let mut b [128]u8;
+	std.mem.set(a[..].ptr, 0xaa, 128);
+	let mut set_ok = true;
+	for let mut i usize = 0; i < 128; i += 1 {
+		if a[i] != 0xaa {
+			set_ok = false;
+		}
+	}
+	s.check(set_ok, "mem: set 128 bytes");
+
+	std.mem.zero((&a[3]) cast [*]mut u8, 77);
+	let mut zero_ok = a[2] == 0xaa && a[80] == 0xaa;
+	for let mut i usize = 3; i < 80; i += 1 {
+		if a[i] != 0 {
+			zero_ok = false;
+		}
+	}
+	s.check(zero_ok, "mem: zero unaligned middle range");
+
+	for let mut i usize = 0; i < 128; i += 1 {
+		a[i] = ((i * 7 + 3) & 0xff) cast u8;
+		b[i] = 0;
+	}
+	// Aligned word-copy path (same offset mod 8).
+	std.mem.copy((&b[3]) cast [*]mut u8, (&a[3]) cast [*]u8, 95);
+	s.check(
+		std.mem.eq((&a[3]) cast [*]u8, (&b[3]) cast [*]u8, 95),
+		"mem: copy + eq same-phase unaligned 95 bytes"
+	);
+	s.check(
+		std.mem.cmp((&a[3]) cast [*]u8, (&b[3]) cast [*]u8, 95) == 0,
+		"mem: cmp equal 95 bytes"
+	);
+	// Different-phase unaligned copy + cmp.
+	std.mem.copy((&b[1]) cast [*]mut u8, (&a[4]) cast [*]u8, 63);
+	s.check(
+		std.mem.eq((&a[4]) cast [*]u8, (&b[1]) cast [*]u8, 63),
+		"mem: copy + eq diff-phase 63 bytes"
+	);
+	b[40] = if b[40] == 255 { 254 } else { b[40] + 1 };
+	let diff_cmp = std.mem.cmp((&a[4]) cast [*]u8, (&b[1]) cast [*]u8, 63);
+	s.check(
+		!std.mem.eq((&a[4]) cast [*]u8, (&b[1]) cast [*]u8, 63) && diff_cmp != 0,
+		"mem: eq/cmp detect middle difference"
+	);
+	// Unsigned lexicographical order in cmp (0x01 < 0xff).
+	let lo = [
+		0x01 cast u8, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x01,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+	];
+	let hi = [
+		0x01 cast u8, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xff,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+	];
+	s.check(std.mem.cmp(lo[..].ptr, hi[..].ptr, 17) == -1, "mem: cmp unsigned word diff <");
+	s.check(std.mem.cmp(hi[..].ptr, lo[..].ptr, 17) == 1, "mem: cmp unsigned word diff >");
+
+	// Overlapping move: forward (dst < src) and backward (dst > src), aligned & misaligned.
+	for let mut i usize = 0; i < 96; i += 1 {
+		a[i] = i cast u8;
+	}
+	std.mem.move((&a[8]) cast [*]mut u8, (&a[0]) cast [*]u8, 64);
+	let mut mv_back_ok = true;
+	for let mut i usize = 0; i < 64; i += 1 {
+		if a[8 + i] != (i cast u8) {
+			mv_back_ok = false;
+		}
+	}
+	s.check(mv_back_ok, "mem: move backward overlapping 8-byte aligned");
+
+	for let mut i usize = 0; i < 96; i += 1 {
+		a[i] = i cast u8;
+	}
+	std.mem.move((&a[3]) cast [*]mut u8, (&a[0]) cast [*]u8, 55);
+	let mut mv_back_unaligned = true;
+	for let mut i usize = 0; i < 55; i += 1 {
+		if a[3 + i] != (i cast u8) {
+			mv_back_unaligned = false;
+		}
+	}
+	s.check(mv_back_unaligned, "mem: move backward overlapping unaligned");
+
+	for let mut i usize = 0; i < 96; i += 1 {
+		a[i] = i cast u8;
+	}
+	std.mem.move((&a[0]) cast [*]mut u8, (&a[8]) cast [*]u8, 64);
+	let mut mv_fwd_ok = true;
+	for let mut i usize = 0; i < 64; i += 1 {
+		if a[i] != ((8 + i) cast u8) {
+			mv_fwd_ok = false;
+		}
+	}
+	s.check(mv_fwd_ok, "mem: move forward overlapping");
+
+	// swap.
+	let mut sx i32 = 11;
+	let mut sy i32 = 22;
+	std.mem.swap(&sx, &sy);
+	s.check(sx == 22 && sy == 11, "mem: swap");
+
+	// empty_slice, dupe empty, ZST slice_with, slice_zeroed, realloc error paths.
+	let mut backing [256]u8;
+	let mut fixed = std.mem.fixed.Allocator.init(backing[..]);
+	let empty_u8 []u8 = "";
+	let dup_empty = std.mem.dupe<u8, std.mem.fixed.Allocator>(&fixed, empty_u8).unwrap();
+	s.check(dup_empty.len == 0 && fixed.used() == 0, "mem: dupe empty slice allocates 0 bytes");
+	std.mem.free_slice_with<u8, std.mem.fixed.Allocator>(&fixed, dup_empty);
+
+	let zst_sl = std.mem.alloc.slice_with<EmptyZst, std.mem.fixed.Allocator>(&fixed, 10).unwrap();
+	s.check(zst_sl.len == 10 && fixed.used() == 0, "mem: ZST slice_with allocates 0 bytes");
+	std.mem.free_slice_with<EmptyZst, std.mem.fixed.Allocator>(&fixed, zst_sl);
+
+	// Dirty backing buffer to verify slice_zeroed clears bytes.
+	std.mem.set(backing[..].ptr, 0x55, 256);
+	let z = std.mem.alloc.slice_zeroed<u32, std.mem.fixed.Allocator>(&fixed, 8).unwrap();
+	let mut z_ok = z.len == 8;
+	for let mut i usize = 0; i < 8; i += 1 {
+		if z[i] != 0 {
+			z_ok = false;
+		}
+	}
+	s.check(z_ok, "mem: alloc.slice_zeroed zeroes memory");
+
+	// realloc rejects (non-null, old_size == 0) and (null, old_size != 0).
+	let p0 = fixed.alloc(16, 8).unwrap();
+	let mut zero_sz usize = 0;
+	let mut nonzero_sz usize = 16;
+	s.check(
+		std.mem.realloc(&fixed, p0, zero_sz, 32, 8).unwrap_err() == .InvalidArgument,
+		"mem: realloc rejects non-null with old_size == 0"
+	);
+	s.check(
+		std.mem.realloc(&fixed, null, nonzero_sz, 32, 8).unwrap_err() == .InvalidArgument,
+		"mem: realloc rejects null with old_size != 0"
+	);
+}
