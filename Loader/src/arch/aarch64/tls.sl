@@ -20,15 +20,16 @@ pub fn initial_cursor() usize {
 
 /// Assigns a Variant I positive-offset slot for `dso` and returns the updated cursor.
 pub fn assign_offset(dso *mut loader.dso.Dso, cursor usize) usize {
-	let align = if dso.tls_align < 16 { 16 } else { dso.tls_align };
-	let offset = loader.mem.align.up(cursor, align);
+	let align = loader.mem.align.or_one(dso.tls_align);
+	let vaddr_mod = dso.tls_vaddr & (align - 1);
+	let offset = cursor + ((vaddr_mod -% cursor) & (align - 1));
 	dso.tls_offset = offset;
 	offset + dso.tls_memsz
 }
 
-/// Computes `tp` and `dtv_addr` within `base` for `total_tls_size`.
-pub fn compute_pointers(base usize, total_tls_size usize) TlsPointers {
-	let tp = loader.mem.align.up(base, 16);
+/// Computes `tp` (aligned to `tp_align`) and `dtv_addr` within `base` for `total_tls_size`.
+pub fn compute_pointers(base usize, total_tls_size usize, tp_align usize) TlsPointers {
+	let tp = loader.mem.align.up(base, tp_align);
 	let dtv_addr = loader.mem.align.up(tp + total_tls_size, 16);
 	.{
 		tp = tp,

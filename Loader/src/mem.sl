@@ -87,6 +87,14 @@ pub mod align {
 	pub fn up(val usize, align usize) usize {
 		(val + align - 1) & ~(align - 1)
 	}
+
+	/// Returns `align` if it is a non-zero power of two, otherwise `1`.
+	pub fn or_one(align usize) usize {
+		if align == 0 || (align & (align - 1)) != 0 {
+			return 1;
+		}
+		align
+	}
 }
 
 /// Returns the directory slice of `path` (up to the last `'/'`, or `"."` if none).

@@ -31,19 +31,24 @@ pub fn init_main_thread(list *loader.dso.DsoList, total_tls_size usize) {
 		return;
 	}
 	let mut mod_count usize = 0;
+	let mut max_align usize = 16;
 	for let mut i usize = 0; i < list.len; i += 1 {
 		if items[i].has_tls && items[i].tls_memsz > 0 {
 			mod_count += 1;
+			let align = loader.mem.align.or_one(items[i].tls_align);
+			if align > max_align {
+				max_align = align;
+			}
 		}
 	}
 	let dtv_entries = mod_count + 1;
 	let dtv_bytes = dtv_entries * @of.size(usize);
 	let tcb_bytes = loader.arch.tls.TCB_SIZE;
-	let total_alloc = total_tls_size + tcb_bytes + dtv_bytes + 64;
+	let total_alloc = total_tls_size + tcb_bytes + dtv_bytes + max_align + 16;
 	let raw = loader.dso.alloc_pages(total_alloc, list.page_size);
-	let base = loader.mem.align.up(raw cast usize, 64);
+	let base = raw cast usize;
 
-	let layout = loader.arch.tls.compute_pointers(base, total_tls_size);
+	let layout = loader.arch.tls.compute_pointers(base, total_tls_size, max_align);
 	let dtv = loader.mem.mut_ptr.many_at<usize>(layout.dtv_addr);
 	dtv[0] = mod_count;
 
