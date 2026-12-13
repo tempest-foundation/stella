@@ -170,6 +170,8 @@ pub struct SemaContext {
 	pub saw_deferred_expansion bool,
 	/// Stores the `current_mod_path` field (current mod path).
 	pub current_mod_path ?*front.aosoa.ValList<[]u8>,
+	/// First scope index belonging to the active function/macro's local scopes.
+	pub local_scope_min_depth usize,
 	/// Stores the `generic_subst` field (generic subst).
 	pub generic_subst front.aosoa.ValList<middle.sema.generics.GenericSubstEntry>,
 	/// Stores the `imported_syms` field (imported syms).
@@ -281,6 +283,7 @@ impl SemaContext {
 			in_generic_def = false,
 			saw_deferred_expansion = false,
 			current_mod_path = null,
+			local_scope_min_depth = 1,
 			generic_subst = front.aosoa.ValList<middle.sema.generics.GenericSubstEntry>.empty(),
 			imported_syms = front.aosoa.ValList<QualifiedSym>.empty(),
 			imp_name_buckets = empty_buckets.data,

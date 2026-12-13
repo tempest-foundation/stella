@@ -729,14 +729,12 @@ pub fn instantiate_generic_fn(
 		}
 		// Isolate scope lookup to root/module scopes so caller locals do not shadow module names.
 		let saved_scopes = self.scopes.scopes;
+		let prev_local_min = self.local_scope_min_depth;
 		self.scopes.scopes = front.aosoa.PtrList<middle.symbol.Scope>.empty();
 		if saved_scopes.len > 0 {
 			let _ = self.scopes.scopes.push(&self.aosoa.arena, saved_scopes.data[0]);
 		}
-		let need_mod_scope bool = self.current_mod_path != null;
-		if need_mod_scope {
-			let _ = self.scopes.enter();
-		}
+		self.local_scope_min_depth = self.scopes.scopes.len;
 		let _ = self.scopes.enter();
 		let prev_loop = self.checking_loop;
 		self.checking_loop = front.aosoa.null_id.STMT;
@@ -800,11 +798,9 @@ pub fn instantiate_generic_fn(
 		self.current_yield_ty = prev_yield;
 		self.yield_inferred_ty = prev_yield_inf;
 		self.scopes.leave();
-		if need_mod_scope {
-			self.scopes.leave();
-		}
 		self.scopes.scopes.free_array();
 		self.scopes.scopes = saved_scopes;
+		self.local_scope_min_depth = prev_local_min;
 		self.in_imported_mod = prev_imp2;
 		self.current_mod_path = prev_mod2;
 	}

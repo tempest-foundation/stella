@@ -798,10 +798,12 @@ impl SemaContext {
 		}
 		self.in_imported_mod = callee.is_imported;
 		let saved_scopes = self.scopes.scopes;
+		let prev_local_min = self.local_scope_min_depth;
 		self.scopes.scopes = front.aosoa.PtrList<middle.symbol.Scope>.empty();
 		if saved_scopes.len > 0 {
 			let _ = self.scopes.scopes.push(&a.arena, saved_scopes.data[0]);
 		}
+		self.local_scope_min_depth = self.scopes.scopes.len;
 		let _ = self.scopes.enter();
 		let mut def_buf front.aosoa.ValList<u32> = front.aosoa.ValList<u32>.empty();
 		for let mut pi usize = 0; pi < total_params; pi += 1 {
@@ -836,6 +838,7 @@ impl SemaContext {
 		self.scopes.leave();
 		self.scopes.scopes.free_array();
 		self.scopes.scopes = saved_scopes;
+		self.local_scope_min_depth = prev_local_min;
 		self.generic_subst.len = prev_subst;
 		self.current_self_ty = prev_self;
 		self.current_mod_path = prev_mod;
@@ -1005,6 +1008,10 @@ impl SemaContext {
 		let ret *mut middle.types.StType = fn_type.return_type();
 
 		let caller_scope_depth = self.scopes.scopes.len;
+		let prev_local_min = self.local_scope_min_depth;
+		if self.local_scope_min_depth > caller_scope_depth {
+			self.local_scope_min_depth = caller_scope_depth;
+		}
 		let _ = self.scopes.enter();
 		self.push_macro_substitutions(sym);
 		let count = a.fn_generic_params(fd).len cast usize;
@@ -1062,6 +1069,7 @@ impl SemaContext {
 		a.set_macro_body(call, body);
 
 		self.scopes.leave();
+		self.local_scope_min_depth = prev_local_min;
 		self.generic_subst.len = prev_subst;
 		self.checking_loop = prev_loop;
 		self.macro_varargs = prev_variadic;
@@ -1990,10 +1998,9 @@ impl SemaContext {
 								a.set_expr_sema_ty(lhs, prim cast *opaque);
 							} else {
 								let cmp ?*front.aosoa.ValList<[]u8> = self.current_mod_path;
-								let min_d usize = if cmp != null { 2 } else { 1 };
 								let mut sym ?*middle.symbol.Symbol = self.scopes.lookup_local(
 									name0,
-									min_d
+									self.local_scope_min_depth
 								);
 								if sym == null {
 									if cmp != null {
@@ -2611,10 +2618,9 @@ impl SemaContext {
 						return self.resolve_self_type(eloc);
 					}
 					let cmp ?*front.aosoa.ValList<[]u8> = self.current_mod_path;
-					let min_d usize = if cmp != null { 2 } else { 1 };
 					let local_sym ?*mut middle.symbol.Symbol = self.scopes.lookup_local(
 						name0,
-						min_d
+						self.local_scope_min_depth
 					);
 					if local_sym != null {
 						if local_sym.kind == middle.symbol.SymKind.Param || local_sym.kind
@@ -3680,10 +3686,9 @@ impl SemaContext {
 					let lhsp = a.expr_path(lhs);
 					let callee_name []u8 = a.str(.{ raw = a.span_get(lhsp, 0) });
 					let cmp ?*front.aosoa.ValList<[]u8> = self.current_mod_path;
-					let min_d usize = if cmp != null { 2 } else { 1 };
 					let mut sym ?*mut middle.symbol.Symbol = self.scopes.lookup_local(
 						callee_name,
-						min_d
+						self.local_scope_min_depth
 					);
 					if sym == null {
 						if cmp != null {

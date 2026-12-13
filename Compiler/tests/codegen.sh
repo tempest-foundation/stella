@@ -2292,3 +2292,62 @@ grep -Eq 'g_tl.*thread_local.*align 64' "$work_dir/mem_align.ll"
 grep -Eq 'alloca .*align 64' "$work_dir/mem_align.ll"
 "$compiler" "$work_dir/mem_align.sl" "--build.output=$work_dir/mem_align_bin"
 "$work_dir/mem_align_bin"
+
+# Function parameters shadow module-level functions in file-level and nested mods
+cat > "$work_dir/shadow_mod.sl" << 'EOF'
+mod demo.shadow;
+
+pub fn size() usize {
+	4096
+}
+
+pub fn use_param(size usize) usize {
+	size + demo.shadow.size()
+}
+
+pub fn use_gen<T>(size T) T {
+	size
+}
+
+pub mod inner {
+	pub mod deep {
+		pub fn size() usize {
+			128
+		}
+
+		pub fn add_param(size usize) usize {
+			size + demo.shadow.inner.deep.size()
+		}
+	}
+}
+EOF
+cat > "$work_dir/param_shadows_mod_fn.sl" << 'EOF'
+mod entry.test;
+import "./shadow_mod.sl";
+
+pub fn count() usize {
+	99
+}
+
+fn echo_count(count usize) usize {
+	count
+}
+
+pub fn main() u8 {
+	if echo_count(7) != 7 || count() != 99 {
+		return 1;
+	}
+	if demo.shadow.use_param(10) != 4106 {
+		return 2;
+	}
+	if demo.shadow.use_gen<usize>(77) != 77 {
+		return 3;
+	}
+	if demo.shadow.inner.deep.add_param(5) != 133 {
+		return 4;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/param_shadows_mod_fn.sl" "--build.output=$work_dir/param_shadows_mod_fn_bin"
+"$work_dir/param_shadows_mod_fn_bin"

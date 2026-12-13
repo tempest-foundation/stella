@@ -70,6 +70,8 @@ impl SemaContext {
 			self.push_abstract_generic_params(fn_gps);
 			self.in_generic_def = true;
 		}
+		let prev_local_min = self.local_scope_min_depth;
+		self.local_scope_min_depth = self.scopes.scopes.len;
 		let _ = self.scopes.enter();
 		if fn_gps.len > 0 {
 			self.bind_const_parameters(prev_subst, a.fn_loc(fn_d));
@@ -169,6 +171,7 @@ impl SemaContext {
 			|| a.fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.EXTERN)
 			|| a.fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.MACRO) {
 			self.scopes.leave();
+			self.local_scope_min_depth = prev_local_min;
 			self.current_ret_ty = prev_ret;
 			self.current_ret_loc = prev_ret_loc;
 			self.in_fn_scope = prev_in_fn;
@@ -295,6 +298,7 @@ impl SemaContext {
 		self.current_fn_name = prev_fn_name;
 		self.saw_deferred_expansion = prev_deferred;
 		self.scopes.leave();
+		self.local_scope_min_depth = prev_local_min;
 		self.generic_subst.len = prev_subst;
 		self.in_generic_def = prev_in_gdef;
 	}
@@ -691,8 +695,10 @@ impl SemaContext {
 	) {
 		let a *mut front.aosoa.AoSoAContext = self.aosoa;
 		let prev_mod ?*front.aosoa.ValList<[]u8> = self.current_mod_path;
+		let prev_local_min = self.local_scope_min_depth;
 		self.current_mod_path = mod_path;
 		let _ = self.scopes.enter();
+		self.local_scope_min_depth = self.scopes.scopes.len;
 		for let mut i usize = 0; i < (decls.len cast usize); i += 1 {
 			let td front.aosoa.TopDeclId = .{ raw = a.span_get(decls, i) };
 			if td.is_null() {
@@ -728,6 +734,7 @@ impl SemaContext {
 			}
 		}
 		self.scopes.leave();
+		self.local_scope_min_depth = prev_local_min;
 		self.current_mod_path = prev_mod;
 	}
 
@@ -751,8 +758,10 @@ impl SemaContext {
 	) bool {
 		let a *mut front.aosoa.AoSoAContext = self.aosoa;
 		let prev_mod ?*front.aosoa.ValList<[]u8> = self.current_mod_path;
+		let prev_local_min = self.local_scope_min_depth;
 		self.current_mod_path = mod_path;
 		let _ = self.scopes.enter();
+		self.local_scope_min_depth = self.scopes.scopes.len;
 		for let mut i usize = 0; i < (decls.len cast usize); i += 1 {
 			let td front.aosoa.TopDeclId = .{ raw = a.span_get(decls, i) };
 			if td.is_null() {
@@ -856,6 +865,7 @@ impl SemaContext {
 			}
 		}
 		self.scopes.leave();
+		self.local_scope_min_depth = prev_local_min;
 		self.current_mod_path = prev_mod;
 		!front.log.has_error(self.diag)
 	}
