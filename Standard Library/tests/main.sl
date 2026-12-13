@@ -6,6 +6,7 @@ import "err_test.sl";
 import "harness.sl";
 import "rt_test.sl";
 import "std/str.sl";
+import "uuid_test.sl";
 
 /// Entry point for the Standard Library test suite.
 pub fn main() u8 {
@@ -18,5 +19,6 @@ pub fn main() u8 {
 	tests.debug.run(&s);
 	tests.err.run(&s);
 	tests.rt.run(&s);
+	tests.uuid.run(&s);
 	s.finish()
 }
