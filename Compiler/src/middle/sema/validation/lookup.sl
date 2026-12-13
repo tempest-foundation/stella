@@ -1320,7 +1320,8 @@ impl SemaContext {
 	/// Evaluates a constant expression with full module-qualified symbol lookup.
 	pub fn eval_const(
 		self *mut SemaContext,
-		e front.aosoa.ExprId
+		e front.aosoa.ExprId,
+		expected ?*mut middle.types.StType = null
 	) middle.sema.const_eval.ConstVal {
 		let cv = middle.sema.const_eval.eval.expr(
 			self.diag,
@@ -1329,13 +1330,14 @@ impl SemaContext {
 			&self.scopes,
 			&self.tx,
 			self cast *opaque,
-			sema_const_lookup
+			sema_const_lookup,
+			expected
 		);
-		if cv.kind != middle.sema.const_eval.ConstKind.Invalid {
+		if cv.kind != .Invalid {
 			return cv;
 		}
 		if e.is_valid() {
-			let ct_v = ct.eval.expr(self, e, null, null, 0);
+			let ct_v = ct.eval.expr(self, e, null, expected, 0);
 			match ct_v.kind {
 				.Int => return middle.sema.const_eval.make_const.integer(ct_v.int_val),
 				.Float => return middle.sema.const_eval.make_const.floating(ct_v.flt_val),

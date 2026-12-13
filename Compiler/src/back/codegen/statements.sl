@@ -131,7 +131,7 @@ fn emit_static_const_init(
 			return ll_c;
 		}
 	}
-	let cev = cg.sema.eval_const(vinit);
+	let cev = cg.sema.eval_const(vinit, st_ty);
 	if cev.kind == .Int {
 		let is_signed = middle.types.underlying(st_ty).kind == .SInt;
 		return bind.llvm.core.constant.integer(ll_ty, cev.int_val, is_signed);

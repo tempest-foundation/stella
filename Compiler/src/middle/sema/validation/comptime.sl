@@ -903,10 +903,46 @@ mod ct {
 							_ => return invalid()
 						}
 					}
-					if lv.kind == CtKind.Int && rv.kind == CtKind.Int {
+					if lv.kind == .Int && rv.kind == .Int {
 						let l = lv.int_val;
 						let r = rv.int_val;
-						match a.expr_op(e) {
+						let op = a.expr_op(e);
+						let is_cmp = op == .Lt || op == .Le || op == .Gt || op == .Ge;
+						let mut op_ty ?*middle.types.StType = null;
+						if is_cmp {
+							let lraw = a.expr_sema_ty(lhs);
+							if lraw != null {
+								let lt = middle.types.underlying(
+									(lraw mutcast) cast *mut middle.types.StType
+								);
+								if lt.kind == .SInt || lt.kind == .UInt {
+									op_ty = lt;
+								}
+							}
+							if op_ty == null {
+								let rraw = a.expr_sema_ty(rhs);
+								if rraw != null {
+									let rt = middle.types.underlying(
+										(rraw mutcast) cast *mut middle.types.StType
+									);
+									if rt.kind == .SInt || rt.kind == .UInt {
+										op_ty = rt;
+									}
+								}
+							}
+						} else {
+							let ty_raw = a.expr_sema_ty(e);
+							if ty_raw != null {
+								op_ty = ty_raw cast *middle.types.StType;
+							} else {
+								op_ty = expected_ty;
+							}
+						}
+						let signed = op_ty != null
+							&& middle.types.underlying(
+								(op_ty mutcast) cast *mut middle.types.StType
+							).kind == .SInt;
+						match op {
 							.Add => return int(l +% r),
 							.Sub => return int(l -% r),
 							.Mul => return int(l *% r),
@@ -914,12 +950,27 @@ mod ct {
 								if r == 0 {
 									front.log.report(
 										sema.diag,
-										front.log.Level.Error,
+										.Error,
 										a.expr_loc(e),
 										"division by zero in constant expression",
-										front.log.DiagCode.DivisionByZero
+										.DivisionByZero
 									);
 									return invalid();
+								}
+								if signed {
+									let ls = l cast i64;
+									let rs = r cast i64;
+									if ls == (0x8000000000000000 cast i64) && rs == -1 {
+										front.log.report(
+											sema.diag,
+											.Error,
+											a.expr_loc(e),
+											"integer overflow in constant division",
+											.IntegerOverflow
+										);
+										return invalid();
+									}
+									return int((ls / rs) cast u64);
 								}
 								return int(l / r);
 							}
@@ -927,12 +978,27 @@ mod ct {
 								if r == 0 {
 									front.log.report(
 										sema.diag,
-										front.log.Level.Error,
+										.Error,
 										a.expr_loc(e),
 										"modulo by zero in constant expression",
-										front.log.DiagCode.DivisionByZero
+										.DivisionByZero
 									);
 									return invalid();
+								}
+								if signed {
+									let ls = l cast i64;
+									let rs = r cast i64;
+									if ls == (0x8000000000000000 cast i64) && rs == -1 {
+										front.log.report(
+											sema.diag,
+											.Error,
+											a.expr_loc(e),
+											"integer overflow in constant remainder",
+											.IntegerOverflow
+										);
+										return invalid();
+									}
+									return int((ls % rs) cast u64);
 								}
 								return int(l % r);
 							}
@@ -940,13 +1006,34 @@ mod ct {
 							.BitOr => return int(l | r),
 							.BitXor => return int(l ^ r),
 							.Shl => return int(l << (r & 63)),
-							.Shr => return int(l >> (r & 63)),
+							.Shr => {
+								if signed {
+									return int(((l cast i64) >> ((r & 63) cast i64)) cast u64);
+								}
+								return int(l >> (r & 63));
+							}
 							.Eq => return bool(l == r),
 							.Ne => return bool(l != r),
-							.Lt => return bool(l < r),
-							.Le => return bool(l <= r),
-							.Gt => return bool(l > r),
-							.Ge => return bool(l >= r),
+							.Lt => return bool(if signed {
+								(l cast i64) < (r cast i64)
+							} else {
+								l < r
+							}),
+							.Le => return bool(if signed {
+								(l cast i64) <= (r cast i64)
+							} else {
+								l <= r
+							}),
+							.Gt => return bool(if signed {
+								(l cast i64) > (r cast i64)
+							} else {
+								l > r
+							}),
+							.Ge => return bool(if signed {
+								(l cast i64) >= (r cast i64)
+							} else {
+								l >= r
+							}),
 							_ => return invalid()
 						}
 					}

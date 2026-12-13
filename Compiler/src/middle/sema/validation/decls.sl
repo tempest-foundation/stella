@@ -667,7 +667,7 @@ impl SemaContext {
 						&& a.expr_str_val(ginit).len == 0 {
 						let _ = self.check_expr(ginit, gty);
 					}
-					let cv = self.eval_const(ginit);
+					let cv = self.eval_const(ginit, gty);
 					if cv.kind != middle.sema.const_eval.ConstKind.Invalid {
 						sym.has_const_value = true;
 						sym.const_value_is_float = cv.kind
@@ -1238,7 +1238,7 @@ impl SemaContext {
 								csym.is_pub = a.global_flag(gd, front.aosoa.decl_flag.global.PUB);
 								let ginit = a.global_init(gd);
 								if ginit.is_valid() {
-									let cv = self.eval_const(ginit);
+									let cv = self.eval_const(ginit, cty);
 									if cv.kind != middle.sema.const_eval.ConstKind.Invalid {
 										csym.has_const_value = true;
 										csym.const_value_is_float = cv.kind

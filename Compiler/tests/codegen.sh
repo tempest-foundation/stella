@@ -2133,3 +2133,44 @@ grep -Eq '@vals(\.[0-9]+)? = internal constant \[3 x i32\]' "$work_dir/local_sta
 grep -Eq '@t(\.[0-9]+)? = internal thread_local\(initialexec\) global i32 3' "$work_dir/local_static.ll"
 "$compiler" "$work_dir/local_static.sl" "--build.output=$work_dir/local_static_bin"
 "$work_dir/local_static_bin"
+
+# const_eval and comptime respect unsigned vs signed arithmetic before check_expr
+cat > "$work_dir/const_eval_signedness.sl" << 'EOF'
+const let MAX_U usize = (0 cast usize) -% 1;
+const let REP usize = MAX_U / 255;
+const let REM_U u64 = (0xffffffffffffffff cast u64) % 10;
+const let SHR_U u64 = (0x8000000000000000 cast u64) >> 1;
+const let CMP_U bool = MAX_U > 0;
+const let CMP_U2 bool = 0 < MAX_U;
+
+const fn signed_ops(a i64, b i64) i64 {
+	let q = a / b;
+	let r = a % b;
+	let s = a >> 1;
+	if a < 0 { q + r + s } else { 0 }
+}
+
+const let SRES i64 = signed_ops(-10, 3);
+
+pub fn main() u8 {
+	if REP != 0x0101010101010101 {
+		return 1;
+	}
+	if REM_U != 5 {
+		return 2;
+	}
+	if SHR_U != 0x4000000000000000 {
+		return 3;
+	}
+	if !CMP_U || !CMP_U2 {
+		return 4;
+	}
+	// -10 / 3 = -3, -10 % 3 = -1, -10 >> 1 = -5 => -9
+	if SRES != -9 {
+		return 5;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/const_eval_signedness.sl" "--build.output=$work_dir/const_eval_signedness_bin"
+"$work_dir/const_eval_signedness_bin"

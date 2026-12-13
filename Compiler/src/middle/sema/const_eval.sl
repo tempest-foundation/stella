@@ -74,7 +74,7 @@ pub mod make_const {
 	pub fn boolean(v bool) ConstVal {
 		.{
 			kind = ConstKind.Bool,
-			int_val = 0,
+			int_val = if v { 1 } else { 0 },
 			flt_val = 0.0,
 			bool_val = v,
 			str_val = "",
@@ -128,16 +128,74 @@ pub mod make_const {
 }
 
 mod const_val {
-	/// Executes `eval.const_expr_depth` (eval const expr depth).
-	pub fn int_type(
-		ctx *front.aosoa.AoSoAContext,
+	fn is_concrete_int(ty ?*middle.types.StType) bool {
+		if ty == null {
+			return false;
+		}
+		let u = middle.types.underlying((ty mutcast) cast *mut middle.types.StType);
+		u.kind == .UInt || u.kind == .SInt
+	}
+
+	fn infer_int_type_depth(
+		env *ConstEvalEnv,
 		e front.aosoa.ExprId,
-		tx ?*mut middle.types.TypeContext
+		depth i32
 	) ?*middle.types.StType {
-		let sema_ty ?*opaque = ctx.expr_sema_ty(e);
+		if e.is_null() || depth > 16 {
+			return null;
+		}
+		let ctx = env.ctx;
+		let sema_ty = ctx.expr_sema_ty(e);
+		if sema_ty != null {
+			let st = sema_ty cast *middle.types.StType;
+			if is_concrete_int(st) {
+				return st;
+			}
+		}
+		match ctx.expr_kind(e) {
+			.Ident | .Member => {
+				let sym = lookup_const_sym(env, e);
+				if sym != null && is_concrete_int(sym.ty) {
+					return sym.ty;
+				}
+			}
+			.Sizeof | .Alignof | .Bitsof | .Offsetof | .LenOf => {
+				let tx = env.tx;
+				if tx != null {
+					return tx.usize_t;
+				}
+			}
+			.Binary => {
+				let lt = infer_int_type_depth(env, ctx.expr_lhs(e), depth + 1);
+				if lt != null {
+					return lt;
+				}
+				return infer_int_type_depth(env, ctx.expr_rhs(e), depth + 1);
+			}
+			.Unary => return infer_int_type_depth(env, ctx.expr_rhs(e), depth + 1),
+			_ => {}
+		}
+		null
+	}
+
+	/// Resolves `e`'s integer type for const eval, falling back to `expected_ty` or `i64`.
+	pub fn int_type(
+		env *ConstEvalEnv,
+		e front.aosoa.ExprId,
+		use_expected bool
+	) ?*middle.types.StType {
+		let inferred = infer_int_type_depth(env, e, 0);
+		if inferred != null {
+			return inferred;
+		}
+		if use_expected && is_concrete_int(env.expected_ty) {
+			return env.expected_ty;
+		}
+		let sema_ty = env.ctx.expr_sema_ty(e);
 		if sema_ty != null {
 			return sema_ty cast *middle.types.StType;
 		}
+		let tx = env.tx;
 		if tx != null {
 			return tx.sint(64);
 		}
@@ -182,6 +240,7 @@ struct ConstEvalEnv {
 	ctx *front.aosoa.AoSoAContext,
 	scopes ?*mut middle.symbol.ScopeStack,
 	tx ?*mut middle.types.TypeContext,
+	expected_ty ?*middle.types.StType,
 	lookup_ctx ?*opaque,
 	lookup_fn fn(*opaque, front.aosoa.ExprId) ?*middle.symbol.Symbol
 }
@@ -443,7 +502,7 @@ pub mod eval {
 				let uop []u8 = ctx.expr_unary_op(e);
 				if std.str.eq(uop, "-") {
 					if v.kind == ConstKind.Int {
-						let ty ?*middle.types.StType = const_val.int_type(ctx, e, tx);
+						let ty ?*middle.types.StType = const_val.int_type(env, e, true);
 						let signed = middle.sema.bounds.domains.type_info.is_signed(ty);
 						if signed && ty != null {
 							let tmin middle.sema.bounds.domains.BigInt =
@@ -494,10 +553,8 @@ pub mod eval {
 				if lv.kind == ConstKind.Int && rv.kind == ConstKind.Int {
 					let a = lv.int_val;
 					let b = rv.int_val;
-					let mut ty ?*middle.types.StType = const_val.int_type(ctx, e, tx);
-					if eop == .Lt || eop == .Le || eop == .Gt || eop == .Ge {
-						ty = const_val.int_type(ctx, ctx.expr_lhs(e), tx);
-					}
+					let is_cmp = eop == .Lt || eop == .Le || eop == .Gt || eop == .Ge;
+					let ty = const_val.int_type(env, e, !is_cmp);
 					let signed = middle.sema.bounds.domains.type_info.is_signed(ty);
 					let w i32 = if ty != null {
 						middle.sema.bounds.domains.type_info.int_width(ty)
@@ -856,13 +913,15 @@ pub mod eval {
 		scopes ?*mut middle.symbol.ScopeStack,
 		tx ?*mut middle.types.TypeContext,
 		lookup_ctx ?*opaque = null,
-		lookup_fn fn(*opaque, front.aosoa.ExprId) ?*middle.symbol.Symbol = noop_lookup
+		lookup_fn fn(*opaque, front.aosoa.ExprId) ?*middle.symbol.Symbol = noop_lookup,
+		expected_ty ?*middle.types.StType = null
 	) ConstVal {
 		let env ConstEvalEnv = .{
 			diag = diag,
 			ctx = ctx,
 			scopes = scopes,
 			tx = tx,
+			expected_ty = expected_ty,
 			lookup_ctx = lookup_ctx,
 			lookup_fn = lookup_fn
 		};

@@ -1096,7 +1096,7 @@ impl SemaContext {
 						&& !(self.in_generic_def && self.expr_depends_on_generic(vinit)) {
 						let ek = a.expr_kind(vinit);
 						let is_str_lit = ek == .StringLit || ek == .SrcEmbed || ek == .Stringify;
-						if !is_str_lit && self.eval_const(vinit).kind == .Invalid {
+						if !is_str_lit && self.eval_const(vinit, vty).kind == .Invalid {
 							let ct_v = ct.eval.expr(self, vinit, null, vty, 0);
 							if ct_v.kind == .Invalid {
 								front.log.report(
@@ -1110,7 +1110,7 @@ impl SemaContext {
 						}
 					}
 					if is_c && vinit.is_valid() {
-						let cv = self.eval_const(vinit);
+						let cv = self.eval_const(vinit, vty);
 						if cv.kind != middle.sema.const_eval.ConstKind.Invalid {
 							sym.has_const_value = true;
 							sym.const_value_is_float = cv.kind
