@@ -67,7 +67,7 @@ pub export fn alloc_block(img *std.tls.elf.Image) std.err.Result<usize, std.err.
 		.Some(v) => v,
 		.None => return .Err(.CannotAllocateMemory)
 	};
-	let alloc_size = match std.mem.align.up(total_raw, std.mem.page.SIZE) {
+	let alloc_size = match std.mem.align.up(total_raw, std.mem.page.size()) {
 		.Some(v) => v,
 		.None => return .Err(.CannotAllocateMemory)
 	};

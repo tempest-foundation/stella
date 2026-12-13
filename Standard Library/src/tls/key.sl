@@ -186,7 +186,7 @@ impl Key {
 		let target_slots *mut ThreadSlots = if found_slots != null {
 			found_slots
 		} else {
-			let raw ?*mut u8 = std.os.mem.alloc(std.mem.page.SIZE);
+			let raw ?*mut u8 = std.os.mem.alloc(std.mem.page.size());
 			if raw == null {
 				g_slots_lock.unlock();
 				return .CannotAllocateMemory;
@@ -252,5 +252,5 @@ pub export fn run_destructors() {
 	g_slots_lock.lock();
 	thread_slots.remove(slots);
 	g_slots_lock.unlock();
-	std.os.mem.free(slots cast *u8, std.mem.page.SIZE);
+	std.os.mem.free(slots cast *u8, std.mem.page.size());
 }

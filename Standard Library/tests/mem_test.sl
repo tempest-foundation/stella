@@ -155,4 +155,68 @@ pub fn run(s *mut tests.harness.Suite) {
 		std.mem.realloc(&fixed, null, nonzero_sz, 32, 8).unwrap_err() == .InvalidArgument,
 		"mem: realloc rejects null with old_size != 0"
 	);
+
+	// page.Allocator: dynamic page size, alloc_zeroed, over-alignment, shrink, and mremap growth.
+	let page_sz = std.mem.page.size();
+	s.check(
+		page_sz >= 4096 && std.mem.is_valid_align(page_sz),
+		"mem.page: size() returns valid power-of-two page size"
+	);
+	let mut pa = std.mem.page.Allocator.init();
+	s.check(pa.alloc(0, 8).unwrap_err() == .InvalidArgument, "mem.page: alloc rejects size 0");
+	s.check(pa.alloc(16, 3).unwrap_err() == .InvalidArgument, "mem.page: alloc rejects bad align");
+	s.check(
+		pa.alloc(std.mem.MAX_USIZE, 8).unwrap_err() == .CannotAllocateMemory,
+		"mem.page: alloc rejects overflow size"
+	);
+
+	let zp = pa.alloc_zeroed(page_sz * 2, 16).unwrap();
+	let zbytes [*]mut u8 = zp cast _;
+	let mut zp_ok = ((zp cast usize) & (page_sz - 1)) == 0;
+	for let mut i usize = 0; i < page_sz * 2; i += 511 {
+		if zbytes[i] != 0 {
+			zp_ok = false;
+		}
+	}
+	s.check(zp_ok, "mem.page: alloc_zeroed returns page-aligned zeroed pages");
+	zbytes[0] = 0x42;
+	zbytes[page_sz - 17] = 0x7f;
+	s.check(pa.resize(zp, page_sz * 2, page_sz, 16), "mem.page: resize shrink succeeds");
+	s.check(zbytes[0] == 0x42 && zbytes[page_sz - 17] == 0x7f, "mem.page: shrink preserves data");
+	s.check(pa.resize(zp, page_sz, page_sz - 16, 16), "mem.page: same-page resize succeeds");
+
+	// Grow via realloc (uses in-place mremap when possible, fallback otherwise).
+	let grown = std.mem.realloc(&pa, zp, page_sz - 16, page_sz * 3, 16).unwrap();
+	let gbytes [*]mut u8 = grown cast _;
+	s.check(
+		gbytes[0] == 0x42 && gbytes[page_sz - 17] == 0x7f,
+		"mem.page: realloc grow preserves data"
+	);
+	gbytes[page_sz * 3 - 1] = 0x99;
+	s.check(gbytes[page_sz * 3 - 1] == 0x99, "mem.page: grown pages writable");
+	pa.free(grown, page_sz * 3, 16);
+
+	// Shrink then grow back into the just-unmapped trailing page via in-place mremap.
+	let gp = pa.alloc(page_sz * 2, 16).unwrap();
+	let gp_bytes [*]mut u8 = gp cast _;
+	gp_bytes[0] = 0x5a;
+	s.check(pa.resize(gp, page_sz * 2, page_sz, 16), "mem.page: shrink before in-place grow");
+	let grew_in_place = pa.resize(gp, page_sz, page_sz * 2, 16);
+	s.check(grew_in_place && gp_bytes[0] == 0x5a, "mem.page: in-place mremap grow succeeds");
+	gp_bytes[page_sz * 2 - 1] = 0xa5;
+	s.check(gp_bytes[page_sz * 2 - 1] == 0xa5, "mem.page: in-place grown page writable");
+	pa.free(gp, page_sz * 2, 16);
+
+	// Over-aligned allocation (align > page_sz) with tight extra = align - page_sz slack.
+	let big_align = page_sz * 4;
+	let op = pa.alloc(page_sz + 123, big_align).unwrap();
+	s.check(
+		((op cast usize) & (big_align - 1)) == 0,
+		"mem.page: over-aligned alloc satisfies align > page_sz"
+	);
+	let obytes [*]mut u8 = op cast _;
+	obytes[0] = 0x11;
+	obytes[page_sz + 122] = 0x22;
+	s.check(obytes[0] == 0x11 && obytes[page_sz + 122] == 0x22, "mem.page: over-aligned writable");
+	pa.free(op, page_sz + 123, big_align);
 }

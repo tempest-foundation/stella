@@ -73,13 +73,13 @@ pub fn spawn<T>(
 	if tls_init_err != .Success {
 		return .Err(tls_init_err);
 	}
-	let mut aligned_stack usize = 0;
-	match std.mem.align.up(stack_size, std.mem.page.SIZE) {
-		.Some(v) => aligned_stack = v,
+	let page_sz = std.mem.page.size();
+	let mut aligned_stack = match std.mem.align.up(stack_size, page_sz) {
+		.Some(v) => v,
 		.None => return .Err(.InvalidArgument)
-	}
-	if aligned_stack < std.mem.page.SIZE * 4 {
-		aligned_stack = std.mem.page.SIZE * 4;
+	};
+	if aligned_stack < page_sz * 4 {
+		aligned_stack = page_sz * 4;
 	}
 	let raw_stack ?*mut u8 = std.os.mem.alloc(aligned_stack);
 	if raw_stack == null {
