@@ -1121,7 +1121,25 @@ impl SemaContext {
 						let m front.aosoa.FnDeclId = .{ raw = a.span_get(tmethods, tm) };
 						if std.str.eq(a.fn_name(m), name) {
 							let prev_self ?*mut middle.types.StType = self.current_self_ty;
+							let prev_gsubst = self.generic_subst.len;
 							self.current_self_ty = u;
+							let mgps = a.fn_generic_params(m);
+							for let mut gi usize = 0; gi < (mgps.len cast usize); gi += 1 {
+								let gp front.aosoa.GenericParamId = .{
+									raw = a.span_get(mgps, gi)
+								};
+								let gname []u8 = a.gparam_name(gp);
+								let _ = self.generic_subst.push(
+									&self.aosoa.arena,
+									.{
+										name = gname,
+										is_const = a.gparam_kind(gp) == .Const,
+										ty = self.tx.type_param(gname, gp.raw),
+										const_val = 0,
+										gp_id = gp.raw
+									}
+								);
+							}
 							let mut ptypes = front.aosoa.PtrList<middle.types.StType>.empty();
 							let params = a.fn_params(m);
 							for let mut pi usize = 0; pi < (params.len cast usize); pi += 1 {
@@ -1144,6 +1162,7 @@ impl SemaContext {
 								middle.types.AbiKind.Stella
 							);
 							ptypes.free_array();
+							self.generic_subst.len = prev_gsubst;
 							self.current_self_ty = prev_self;
 							let mut sym = middle.symbol.Symbol.new(
 								middle.symbol.SymKind.Fn,
@@ -1152,6 +1171,7 @@ impl SemaContext {
 							);
 							sym.ty = fty;
 							sym.fn_decl = m;
+							sym.is_pub = true;
 							let raw ?*mut u8 = front.aosoa.arena_mem.try_alloc(
 								&self.aosoa.arena,
 								@of.size(middle.symbol.Symbol)

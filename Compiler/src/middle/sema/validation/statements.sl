@@ -356,7 +356,7 @@ impl SemaContext {
 				}
 				return false;
 			}
-			.Sizeof | .Alignof | .Bitsof | .Offsetof | .TypeValue => return true,
+			.Sizeof | .Alignof | .Bitsof | .Offsetof | .LenOf | .TypeValue => return true,
 			.Member => return self.expr_depends_on_generic(a.expr_lhs(e)),
 			.Cast | .Mutcast => return self.expr_depends_on_generic(a.expr_lhs(e)),
 			_ => return false

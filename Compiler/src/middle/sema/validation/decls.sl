@@ -985,6 +985,50 @@ impl SemaContext {
 												);
 											}
 										} else {
+											let prev_gsubst = self.generic_subst.len;
+											let rgps = a.fn_generic_params(req);
+											let fgps = a.fn_generic_params(found);
+											for let mut gi usize = 0; gi < (rgps.len cast usize);
+												gi += 1 {
+												let rgp front.aosoa.GenericParamId = .{
+													raw = a.span_get(rgps, gi)
+												};
+												let gty = self.tx.type_param(
+													a.gparam_name(rgp),
+													rgp.raw
+												);
+												let _ = self.generic_subst.push(
+													&self.aosoa.arena,
+													.{
+														name = a.gparam_name(rgp),
+														is_const = a.gparam_kind(rgp) == .Const,
+														ty = gty,
+														const_val = 0,
+														gp_id = rgp.raw
+													}
+												);
+												if gi < (fgps.len cast usize) {
+													let fgp front.aosoa.GenericParamId = .{
+														raw = a.span_get(fgps, gi)
+													};
+													if !std.str.eq(
+														a.gparam_name(fgp),
+														a.gparam_name(rgp)
+													) {
+														let _ = self.generic_subst.push(
+															&self.aosoa.arena,
+															.{
+																name = a.gparam_name(fgp),
+																is_const = a.gparam_kind(fgp)
+																	== .Const,
+																ty = gty,
+																const_val = 0,
+																gp_id = rgp.raw
+															}
+														);
+													}
+												}
+											}
 											let rprms = a.fn_params(req);
 											let fprms = a.fn_params(found);
 											let pcnt usize =
@@ -1078,6 +1122,7 @@ impl SemaContext {
 												eret,
 												gret
 											);
+											self.generic_subst.len = prev_gsubst;
 										}
 									}
 									let im_len = (imethods.len cast usize);
@@ -1133,6 +1178,22 @@ impl SemaContext {
 								let md front.aosoa.FnDeclId = .{ raw = a.span_get(imethods, i) };
 								let _ = attr.discard(self.diag, a, a.fn_attrs(md), !is_imported);
 								let _ = validate.fn_attr.naked(self.diag, a, md, !is_imported);
+								if a.fn_generic_params(md).len > 0 {
+									let gme GenericMethodEntry = .{
+										target_ty = target_ty,
+										fn_decl = md,
+										mod_path = if mod_path != null {
+											*mod_path
+										} else {
+											front.aosoa.ValList<[]u8>.empty()
+										},
+										is_imported = is_imported,
+										is_pub = a.fn_flag(md, front.aosoa.decl_flag.fn_decl.PUB)
+											|| (!is_inh && tname.len > 0)
+									};
+									let _ = self.generic_methods.push(&self.aosoa.arena, gme);
+									continue;
+								}
 								let msym ?*mut middle.symbol.Symbol = self.register_impl_method(
 									target_ty,
 									md,
@@ -1186,6 +1247,24 @@ impl SemaContext {
 												}
 											}
 											if !found {
+												if a.fn_generic_params(req).len > 0 {
+													let gme GenericMethodEntry = .{
+														target_ty = target_ty,
+														fn_decl = req,
+														mod_path = if mod_path != null {
+															*mod_path
+														} else {
+															front.aosoa.ValList<[]u8>.empty()
+														},
+														is_imported = is_imported,
+														is_pub = true
+													};
+													let _ = self.generic_methods.push(
+														&self.aosoa.arena,
+														gme
+													);
+													continue;
+												}
 												let msym ?*mut middle.symbol.Symbol =
 													self.register_impl_method(
 														target_ty,

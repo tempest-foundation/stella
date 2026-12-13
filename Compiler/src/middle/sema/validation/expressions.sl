@@ -4423,95 +4423,221 @@ impl SemaContext {
 							base_u,
 							mem_name
 						);
-						if msym == null && base_u.generic_origin_name.len > 0
-							&& lhs_gargs.len > 0 {
-							for let mut gi usize = 0; gi < self.generic_impls.len && msym
-								== null; gi += 1 {
-								let ge = self.generic_impls.data[gi];
-								let imp = ge.imp;
-								let imp_tty = a.impl_target_type(imp);
-								if self.generic_impl_matches_type(&ge, base_u) {
-									if true {
+						if msym != null && base_u.kind == .TypeParam && msym.fn_decl.is_valid()
+							&& a.fn_generic_params(msym.fn_decl).len > 0 {
+							let prev_self ?*mut middle.types.StType = self.current_self_ty;
+							self.current_self_ty = base_u;
+							let mprms = a.fn_params(msym.fn_decl);
+							let mut call_args = args;
+							if mprms.len > 0 && std.str.eq(
+								a.param_name(.{ raw = a.span_get(mprms, 0) }),
+								"self"
+							) {
+								let mut all_args = front.aosoa.ValList<u32>.empty();
+								let _ = all_args.push(&a.arena, rcv_expr.raw);
+								for let mut ai usize = 0; ai < arg_len; ai += 1 {
+									let _ = all_args.push(&a.arena, a.span_get(args, ai));
+								}
+								call_args = a.push_u32_span(all_args.data[0..all_args.len]);
+								all_args.free_array();
+							}
+							let inst_m = self.instantiate_generic_fn(
+								msym,
+								call_args,
+								lhs_gargs,
+								expected,
+								a.expr_span(e)
+							);
+							self.current_self_ty = prev_self;
+							if inst_m != null {
+								msym = inst_m;
+							}
+						}
+						if msym == null {
+							let mut is_assoc_rcv = false;
+							if a.expr_kind(rcv_expr) == .Ident && a.expr_path(rcv_expr).len == 1 {
+								let rp = a.expr_path(rcv_expr);
+								if std.str.eq(a.str(.{ raw = a.span_get(rp, 0) }), "Self") {
+									is_assoc_rcv = true;
+								}
+							}
+							let rsym_g ?*opaque = a.expr_sema_sym(rcv_expr);
+							if rsym_g != null {
+								let rsym = rsym_g cast *middle.symbol.Symbol;
+								if rsym.kind == .Struct || rsym.kind == .Union
+									|| rsym.kind == .Enum || rsym.kind == .TypeBinding {
+									is_assoc_rcv = true;
+								}
+							}
+							for let mut gi usize = 0; gi < self.generic_methods.len && msym == null;
+								gi += 1 {
+								let gme = self.generic_methods.data[gi];
+								if middle.types.eq(gme.target_ty, base_u)
+									&& std.str.eq(a.fn_name(gme.fn_decl), mem_name) {
+									let prev_self ?*mut middle.types.StType = self.current_self_ty;
+									self.current_self_ty = base_u;
+									let mut osym = middle.symbol.Symbol.new(
+										.Fn,
+										mem_name,
+										a.fn_loc(gme.fn_decl)
+									);
+									osym.fn_decl = gme.fn_decl;
+									osym.mod_path = gme.mod_path;
+									osym.is_imported = gme.is_imported;
+									osym.is_pub = gme.is_pub;
+									let mprms = a.fn_params(gme.fn_decl);
+									let mut call_args = args;
+									if !is_assoc_rcv && mprms.len > 0 && std.str.eq(
+										a.param_name(.{ raw = a.span_get(mprms, 0) }),
+										"self"
+									) {
+										let mut all_args = front.aosoa.ValList<u32>.empty();
+										let _ = all_args.push(&a.arena, rcv_expr.raw);
+										for let mut ai usize = 0; ai < arg_len; ai += 1 {
+											let _ = all_args.push(&a.arena, a.span_get(args, ai));
+										}
+										call_args = a.push_u32_span(all_args.data[0..all_args.len]);
+										all_args.free_array();
+									}
+									msym = self.instantiate_generic_fn(
+										&osym,
+										call_args,
+										lhs_gargs,
+										expected,
+										a.expr_span(e)
+									);
+									self.current_self_ty = prev_self;
+									break;
+								}
+							}
+							if msym == null && base_u.generic_origin_name.len > 0 {
+								for let mut gi usize = 0; gi < self.generic_impls.len
+									&& msym == null; gi += 1 {
+									let ge = self.generic_impls.data[gi];
+									let imp = ge.imp;
+									let imp_tty = a.impl_target_type(imp);
+									if self.generic_impl_matches_type(&ge, base_u) {
+										let mut m = front.aosoa.null_id.decl.FN;
 										let imp_methods = a.impl_methods(imp);
-										let mj_len = (imp_methods.len cast usize);
+										let mj_len = imp_methods.len cast usize;
 										for let mut mj usize = 0; mj < mj_len; mj += 1 {
-											let m front.aosoa.FnDeclId = .{
+											let cand front.aosoa.FnDeclId = .{
 												raw = a.span_get(imp_methods, mj)
 											};
-											let mname []u8 = a.fn_name(m);
-											if std.str.eq(mname, mem_name)
-												&& a.fn_generic_params(m).len > 0 {
-												let prev_len = self.generic_subst.len;
-												let prev_self ?*mut middle.types.StType =
-													self.current_self_ty;
-												self.current_self_ty = base_u;
-												let imp_gps front.aosoa.SpanU32 =
-													a.impl_generic_params(
-													imp
-												);
-												let imp_tga front.aosoa.SpanU32 =
-													a.typeref_generic_args(
-													imp_tty
-												);
-												let cnt usize = if imp_gps.len > 0 {
-													imp_gps.len cast usize
-												} else {
-													imp_tga.len cast usize
-												};
-												for let mut k usize = 0; k < cnt
-													&& k < base_u.generic_args.len; k += 1 {
-													let mut gname []u8 = "";
-													if imp_gps.len > 0 {
-														let gp front.aosoa.GenericParamId = .{
-															raw = a.span_get(imp_gps, k)
-														};
-														gname = a.gparam_name(gp);
-													} else {
-														let garg front.aosoa.GenericArgId = .{
-															raw = a.span_get(imp_tga, k)
-														};
-														let ga front.aosoa.TypeRefId =
-															a.garg_ty(garg);
-														if ga.is_valid() {
-															let gap front.aosoa.SpanU32 =
-																a.typeref_path(
-																ga
-															);
-															if gap.len > 0 {
-																gname = a.str(.{
-																	raw = a.span_get(gap, 0)
-																});
-															}
-														}
-													}
-													let _ = self.generic_subst.push(
-														&self.aosoa.arena,
-														make_type_subst(
-															gname,
-															base_u.generic_args.data[k]
-														)
-													);
-												}
-												let mut osym middle.symbol.Symbol =
-													middle.symbol.Symbol.new(
-														middle.symbol.SymKind.Fn,
-														mname,
-														a.fn_loc(m)
-													);
-												osym.fn_decl = m;
-												osym.mod_path = ge.mod_path;
-												osym.is_imported = ge.is_imported;
-												msym = self.instantiate_generic_fn(
-													&osym,
-													args,
-													lhs_gargs,
-													expected,
-													a.expr_span(e)
-												);
-												self.current_self_ty = prev_self;
-												self.generic_subst.len = prev_len;
+											if std.str.eq(a.fn_name(cand), mem_name)
+												&& a.fn_generic_params(cand).len > 0 {
+												m = cand;
 												break;
 											}
+										}
+										if m.is_null() && !a.impl_is_inherent(imp)
+											&& a.impl_trait_name(imp).len > 0 {
+											let itn []u8 = a.impl_trait_name(imp);
+											for let mut ti usize = 0; ti < self.traits.len;
+												ti += 1 {
+												let tdecl = self.traits.data[ti];
+												if std.str.eq(a.trait_name(tdecl), itn) {
+													let tmethods = a.trait_methods(tdecl);
+													for let mut tm usize = 0;
+														tm < (tmethods.len cast usize); tm += 1 {
+														let dm front.aosoa.FnDeclId = .{
+															raw = a.span_get(tmethods, tm)
+														};
+														if std.str.eq(a.fn_name(dm), mem_name)
+															&& a.fn_body(dm).is_valid()
+															&& a.fn_generic_params(dm).len > 0 {
+															m = dm;
+															break;
+														}
+													}
+													break;
+												}
+											}
+										}
+										if m.is_valid() {
+											let prev_len = self.generic_subst.len;
+											let prev_self ?*mut middle.types.StType =
+												self.current_self_ty;
+											self.current_self_ty = base_u;
+											let imp_gps = a.impl_generic_params(imp);
+											let imp_tga = a.typeref_generic_args(imp_tty);
+											let cnt usize = if imp_gps.len > 0 {
+												imp_gps.len cast usize
+											} else {
+												imp_tga.len cast usize
+											};
+											for let mut k usize = 0;
+												k < cnt && k < base_u.generic_args.len; k += 1 {
+												let mut gname []u8 = "";
+												if imp_gps.len > 0 {
+													let gp front.aosoa.GenericParamId = .{
+														raw = a.span_get(imp_gps, k)
+													};
+													gname = a.gparam_name(gp);
+												} else {
+													let garg front.aosoa.GenericArgId = .{
+														raw = a.span_get(imp_tga, k)
+													};
+													let ga = a.garg_ty(garg);
+													if ga.is_valid() {
+														let gap = a.typeref_path(ga);
+														if gap.len > 0 {
+															gname = a.str(.{
+																raw = a.span_get(gap, 0)
+															});
+														}
+													}
+												}
+												let _ = self.generic_subst.push(
+													&self.aosoa.arena,
+													make_type_subst(
+														gname,
+														base_u.generic_args.data[k]
+													)
+												);
+											}
+											let mut osym = middle.symbol.Symbol.new(
+												.Fn,
+												mem_name,
+												a.fn_loc(m)
+											);
+											osym.fn_decl = m;
+											osym.mod_path = ge.mod_path;
+											osym.is_imported = ge.is_imported;
+											osym.is_pub = a.fn_flag(
+												m,
+												front.aosoa.decl_flag.fn_decl.PUB
+											) || (!a.impl_is_inherent(imp)
+												&& a.impl_trait_name(imp).len > 0);
+											let mprms = a.fn_params(m);
+											let mut call_args = args;
+											if !is_assoc_rcv && mprms.len > 0 && std.str.eq(
+												a.param_name(.{ raw = a.span_get(mprms, 0) }),
+												"self"
+											) {
+												let mut all_args = front.aosoa.ValList<u32>.empty();
+												let _ = all_args.push(&a.arena, rcv_expr.raw);
+												for let mut ai usize = 0; ai < arg_len; ai += 1 {
+													let _ = all_args.push(
+														&a.arena,
+														a.span_get(args, ai)
+													);
+												}
+												call_args = a.push_u32_span(
+													all_args.data[0..all_args.len]
+												);
+												all_args.free_array();
+											}
+											msym = self.instantiate_generic_fn(
+												&osym,
+												call_args,
+												lhs_gargs,
+												expected,
+												a.expr_span(e)
+											);
+											self.current_self_ty = prev_self;
+											self.generic_subst.len = prev_len;
+											break;
 										}
 									}
 								}

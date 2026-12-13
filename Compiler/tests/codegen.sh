@@ -2486,3 +2486,136 @@ if ! grep -Eq 'declare .*@"Acc\$st\$xmod\.imp\.Counter\.add_two' "$work_dir/xmod
 	echo "expected xmod_main.ll to declare external default trait method Counter.add_two" >&2
 	exit 1
 fi
+
+# Generic methods on concrete/generic impls, generic default trait methods, and [@of.size(T)]u8
+cat > "$work_dir/gen_method_trait.sl" << 'EOF'
+mod gm.tr;
+
+pub trait Sink {
+	fn write(self *mut Self, bytes []u8);
+	fn finish(self *Self) u64;
+
+	fn write_int<T u | i>(self *mut Self, val T) {
+		const if @of.size(T) == 1 {
+			let buf [1]u8 = [val cast _];
+			self.write(buf[..]);
+		} else {
+			let mut buf [@of.size(T)]u8;
+			for let mut i usize = 0; i < @of.size(T); i += 1 {
+				buf[i] = (val >> (i * 8) cast T) cast _;
+			}
+			self.write(buf[..]);
+		}
+	}
+}
+
+pub trait Feed {
+	fn feed<S Sink>(self *Self, sink *mut S);
+}
+EOF
+cat > "$work_dir/gen_method_impl.sl" << 'EOF'
+mod gm.imp;
+import "./gen_method_trait.sl";
+
+pub struct ShiftSink {
+	pub acc u64
+}
+
+impl gm.tr.Sink for ShiftSink {
+	pub fn write(self *mut Self, bytes []u8) {
+		for let mut i usize = 0; i < bytes.len; i += 1 {
+			self.acc = (self.acc << 8) | bytes[i] cast u64;
+		}
+	}
+
+	pub fn finish(self *Self) u64 {
+		self.acc
+	}
+}
+
+pub struct SumSink {
+	pub total u64
+}
+
+impl gm.tr.Sink for SumSink {
+	pub fn write(self *mut Self, bytes []u8) {
+		for let mut i usize = 0; i < bytes.len; i += 1 {
+			self.total += bytes[i] cast u64;
+		}
+	}
+
+	pub fn finish(self *Self) u64 {
+		self.total
+	}
+}
+
+pub struct BoxSink<Tag> {
+	pub total u64,
+	pub tag Tag
+}
+
+impl<Tag> gm.tr.Sink for BoxSink<Tag> {
+	pub fn write(self *mut Self, bytes []u8) {
+		for let mut i usize = 0; i < bytes.len; i += 1 {
+			self.total += bytes[i] cast u64;
+		}
+	}
+
+	pub fn finish(self *Self) u64 {
+		self.total
+	}
+}
+
+pub struct Pair {
+	pub a u16,
+	pub b u8
+}
+
+impl gm.tr.Feed for Pair {
+	pub fn feed<S gm.tr.Sink>(self *Self, sink *mut S) {
+		sink.write_int(self.a);
+		sink.write_int(self.b);
+	}
+}
+EOF
+cat > "$work_dir/gen_method_main.sl" << 'EOF'
+import "./gen_method_impl.sl";
+
+fn local_usize_buf() usize {
+	let buf [@of.size(usize)]u8;
+	buf.len
+}
+
+pub fn main() u8 {
+	if local_usize_buf() != @of.size(usize) {
+		return 1;
+	}
+	let mut s1 gm.imp.ShiftSink = .{ acc = 0 };
+	s1.write_int<u32>(0x04030201);
+	if s1.finish() != 0x01020304 {
+		return 2;
+	}
+	let mut s2 gm.imp.SumSink = .{ total = 0 };
+	s2.write_int<u32>(0x04030201);
+	let v u16 = 0x0203;
+	s2.write_int(v);
+	if s2.finish() != 15 {
+		return 3;
+	}
+	let mut bs gm.imp.BoxSink<u8> = .{ total = 0, tag = 9 };
+	let w u16 = 0x0506;
+	bs.write_int(w);
+	if bs.finish() != 11 {
+		return 4;
+	}
+	let p gm.imp.Pair = .{ a = 0x0201, b = 3 };
+	let mut s3 gm.imp.ShiftSink = .{ acc = 0 };
+	p.feed(&s3);
+	if s3.finish() != 0x010203 {
+		return 5;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/gen_method_main.sl" "--build.output=$work_dir/gen_method_main_bin"
+"$work_dir/gen_method_main_bin"

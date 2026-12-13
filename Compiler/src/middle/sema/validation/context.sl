@@ -44,6 +44,20 @@ pub struct ImplMethodEntry {
 	pub in_entry_mod bool
 }
 
+/// Represents a generic method registered on a concrete `impl` block (inherent or trait).
+pub struct GenericMethodEntry {
+	/// Concrete target type owning the `impl` block.
+	pub target_ty *mut middle.types.StType,
+	/// Generic method declaration from the `impl` or a `trait` default body.
+	pub fn_decl front.aosoa.FnDeclId,
+	/// Module path of the owning `impl` block.
+	pub mod_path front.aosoa.ValList<[]u8>,
+	/// True when registered from an imported module.
+	pub is_imported bool,
+	/// True when accessible from outside the owning module.
+	pub is_pub bool
+}
+
 /// Represents the `GenericImplEntry` data structure.
 pub struct GenericImplEntry {
 	/// Stores the `imp` field (imp).
@@ -192,6 +206,8 @@ pub struct SemaContext {
 	pub imp_fn_next front.aosoa.ValList<isize>,
 	/// Stores the `impl_methods` field (impl methods).
 	pub impl_methods front.aosoa.ValList<ImplMethodEntry>,
+	/// Generic methods registered on concrete `impl` blocks.
+	pub generic_methods front.aosoa.ValList<GenericMethodEntry>,
 	/// Stores the `impl_consts` field (impl consts).
 	pub impl_consts front.aosoa.ValList<ImplConstEntry>,
 	/// Stores the `generic_impls` field (generic impls).
@@ -295,6 +311,7 @@ impl SemaContext {
 			imp_fn_bucket_cap = 0,
 			imp_fn_next = front.aosoa.ValList<isize>.empty(),
 			impl_methods = front.aosoa.ValList<ImplMethodEntry>.empty(),
+			generic_methods = front.aosoa.ValList<GenericMethodEntry>.empty(),
 			impl_consts = front.aosoa.ValList<ImplConstEntry>.empty(),
 			generic_impls = front.aosoa.ValList<GenericImplEntry>.empty(),
 			trait_impls = front.aosoa.ValList<TraitImplEntry>.empty(),

@@ -107,31 +107,37 @@ impl SemaContext {
 						}
 					}
 					if !found_gconst {
-						let cv = self.eval_const(len_expr);
+						let mut cv = self.eval_const(len_expr);
+						if cv.kind != .Int {
+							let _ = self.check_expr(len_expr, self.tx.usize_t);
+							cv = self.eval_const(len_expr);
+						}
 						let arr_err []u8 =
 							"array length is not a valid non-negative compile-time constant";
-						if cv.kind == middle.sema.const_eval.ConstKind.Int {
+						if cv.kind == .Int {
 							if (cv.int_val cast i64) < 0 {
 								front.log.report(
-				self.diag,
-									front.log.Level.Error,
+									self.diag,
+									.Error,
 									loc,
 									arr_err,
-									front.log.DiagCode.InvalidConstant
+									.InvalidConstant
 								);
 							} else {
 								len = cv.int_val cast usize;
 							}
+						} else if self.in_generic_def && self.expr_depends_on_generic(len_expr) {
+							len = 0;
 						} else if !self.aosoa.typeref_flag(
 							tr,
 							front.aosoa.typeref_flag.ARRAY_LEN_INFERRED
-						) && self.aosoa.expr_kind(len_expr) != front.aosoa.ExprKind.IntLit {
+						) && self.aosoa.expr_kind(len_expr) != .IntLit {
 							front.log.report(
-				self.diag,
-								front.log.Level.Error,
+								self.diag,
+								.Error,
 								loc,
 								arr_err,
-								front.log.DiagCode.InvalidConstant
+								.InvalidConstant
 							);
 						}
 					}

@@ -528,7 +528,10 @@ pub fn instantiate_generic_fn(
 
 	for let mut i usize = 0; i < self.generic_fns.len; i += 1 {
 		let inst = self.generic_fns.data[i];
-		if inst.origin_fn.eq(fn_d) && inst.args.len == resolved.len {
+		let self_match = (inst.self_ty == null && self.current_self_ty == null)
+			|| (inst.self_ty != null && self.current_self_ty != null
+				&& middle.types.eq(inst.self_ty, self.current_self_ty));
+		if self_match && inst.origin_fn.eq(fn_d) && inst.args.len == resolved.len {
 			let mut all_eq = true;
 			for let mut j usize = 0; j < resolved.len; j += 1 {
 				if !middle.types.eq(inst.args.data[j], resolved.data[j])
@@ -672,7 +675,7 @@ pub fn instantiate_generic_fn(
 	sym.mangled = mangled;
 	sym.ty = fty;
 	sym.fn_decl = fn_d;
-	sym.is_pub = a.fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.PUB);
+	sym.is_pub = a.fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.PUB) || origin_sym.is_pub;
 	sym.mod_path = origin_sym.mod_path;
 
 	let raw ?*mut u8 = front.aosoa.arena_mem.try_alloc(
