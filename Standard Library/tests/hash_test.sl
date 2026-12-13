@@ -89,13 +89,23 @@ pub fn run(s *mut tests.harness.Suite) {
 		"hash.wyhash: 1-bit input change changes digest"
 	);
 
-	// Trait default write_u32 / write_u64 helpers.
+	// Generic trait default write_int<T u | i> helper (explicit and inferred).
 	let mut wh = std.hash.wyhash.Hasher.init(0);
-	wh.write_u32(0x04030201);
+	wh.write_int<u32>(0x04030201);
 	let le4 [4]u8 = [1, 2, 3, 4];
 	s.check(
 		wh.finish() == std.hash.wyhash.hash(le4[..], 0),
-		"hash.Hasher: write_u32 little-endian"
+		"hash.Hasher: write_int<u32> little-endian"
+	);
+	let mut fh = std.hash.fnv.v1a.bits64.Hasher.init();
+	let v16 u16 = 0x0201;
+	let v8 i8 = -1;
+	fh.write_int(v16);
+	fh.write_int(v8);
+	let le3 [3]u8 = [1, 2, 0xff];
+	s.check(
+		fh.finish() == std.hash.fnv.v1a.bits64.hash(le3[..]),
+		"hash.Hasher: write_int inferred u16/i8"
 	);
 
 	// BLAKE3 official test vectors.
