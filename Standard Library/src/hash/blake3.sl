@@ -1,5 +1,7 @@
 mod std.hash.blake3;
+import "std/bit/endian.sl";
 import "std/bit/rotate.sl";
+import "std/mem/allocator.sl";
 
 /// Byte lengths defined by the BLAKE3-256 specification.
 pub mod length {
@@ -18,135 +20,112 @@ pub mod length {
 
 mod flag {
 	pub const let START u8 = 1;
-
 	pub const let END u8 = 2;
-
 	pub const let PARENT u8 = 4;
-
 	pub const let ROOT u8 = 8;
-
 	pub const let KEYED u8 = 16;
+	pub const let DERIVE_CONTEXT u8 = 32;
+	pub const let DERIVE_MATERIAL u8 = 64;
 }
 
 const let IV [8]u32 = [
-	0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
-	0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19
+	0x6A09E667,
+	0xBB67AE85,
+	0x3C6EF372,
+	0xA54FF53A,
+	0x510E527F,
+	0x9B05688C,
+	0x1F83D9AB,
+	0x5BE0CD19
 ];
 
-const let MSG_PERMUTATION [16]usize = [
-	2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8
+const let MSG_SCHEDULE [7][16]usize = [
+	[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+	[2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8],
+	[3, 4, 10, 12, 13, 2, 7, 14, 6, 5, 9, 0, 11, 15, 8, 1],
+	[10, 7, 12, 9, 14, 3, 13, 15, 4, 0, 11, 2, 5, 8, 1, 6],
+	[12, 13, 9, 11, 15, 10, 14, 8, 7, 2, 5, 3, 0, 1, 6, 4],
+	[9, 14, 11, 5, 8, 12, 15, 1, 13, 3, 0, 10, 2, 6, 4, 7],
+	[11, 15, 5, 0, 1, 9, 8, 6, 14, 10, 2, 12, 3, 4, 7, 13]
 ];
 
-mod le {
-	pub fn decode(src [*]u8, offset usize) u32 {
-		(src[offset] cast u32)
-			| ((src[offset + 1] cast u32) << 8)
-			| ((src[offset + 2] cast u32) << 16)
-			| ((src[offset + 3] cast u32) << 24)
-	}
-
-	pub fn encode(dst [*]mut u8, offset usize, val u32) {
-		dst[offset] = (val & 0xFF) cast u8;
-		dst[offset + 1] = ((val >> 8) & 0xFF) cast u8;
-		dst[offset + 2] = ((val >> 16) & 0xFF) cast u8;
-		dst[offset + 3] = ((val >> 24) & 0xFF) cast u8;
-	}
-}
-
-fn words_from_le_bytes(src [*]u8, dst [*]mut u32) {
-	for let mut i usize = 0; i < 8; i += 1 {
-		dst[i] = le.decode(src, i * 4);
-	}
-}
-
-fn first_eight_words(words [*]u32) [8]u32 {
+$opt.inline
+fn words_from_le_bytes(src []u8) [8]u32 {
 	let mut out [8]u32;
 	for let mut i usize = 0; i < 8; i += 1 {
-		out[i] = words[i];
+		out[i] = std.bit.endian.read.le<u32>(src[i * 4..]);
 	}
 	out
 }
 
-fn g(
-	state [*]mut u32,
-	a usize,
-	b usize,
-	c usize,
-	d usize,
-	mx u32,
-	my u32
-) {
-	state[a] = state[a] +% state[b] +% mx;
-	state[d] = std.bit.rotate.right<u32>(state[d] ^ state[a], 16);
-	state[c] = state[c] +% state[d];
-	state[b] = std.bit.rotate.right<u32>(state[b] ^ state[c], 12);
-	state[a] = state[a] +% state[b] +% my;
-	state[d] = std.bit.rotate.right<u32>(state[d] ^ state[a], 8);
-	state[c] = state[c] +% state[d];
-	state[b] = std.bit.rotate.right<u32>(state[b] ^ state[c], 7);
+$opt.inline
+fn first_eight_words(words [16]u32) [8]u32 {
+	[words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7]]
 }
 
-fn round_fn(state [*]mut u32, m [*]u32) {
-	g(state, 0, 4, 8, 12, m[0], m[1]);
-	g(state, 1, 5, 9, 13, m[2], m[3]);
-	g(state, 2, 6, 10, 14, m[4], m[5]);
-	g(state, 3, 7, 11, 15, m[6], m[7]);
-	g(state, 0, 5, 10, 15, m[8], m[9]);
-	g(state, 1, 6, 11, 12, m[10], m[11]);
-	g(state, 2, 7, 8, 13, m[12], m[13]);
-	g(state, 3, 4, 9, 14, m[14], m[15]);
+$opt.inline
+fn g(a *mut u32, b *mut u32, c *mut u32, d *mut u32, mx u32, my u32) {
+	*a = *a +% *b +% mx;
+	*d = std.bit.rotate.right<u32>(*d ^ *a, 16);
+	*c = *c +% *d;
+	*b = std.bit.rotate.right<u32>(*b ^ *c, 12);
+	*a = *a +% *b +% my;
+	*d = std.bit.rotate.right<u32>(*d ^ *a, 8);
+	*c = *c +% *d;
+	*b = std.bit.rotate.right<u32>(*b ^ *c, 7);
 }
 
-fn permute(m [*]mut u32) {
-	let mut permuted [16]u32;
-	for let mut i usize = 0; i < 16; i += 1 {
-		permuted[i] = m[MSG_PERMUTATION[i]];
-	}
-	for let mut i usize = 0; i < 16; i += 1 {
-		m[i] = permuted[i];
-	}
-}
-
-fn compress(
-	cv [*]u32,
-	block [*]u8,
-	block_len u8,
-	counter u64,
-	flags u8
-) [16]u32 {
+fn compress(cv [*]u32, block []u8, block_len u8, counter u64, flags u8) [16]u32 {
 	let mut m [16]u32;
 	for let mut i usize = 0; i < 16; i += 1 {
-		m[i] = le.decode(block, i * 4);
+		m[i] = std.bit.endian.read.le<u32>(block[i * 4..]);
 	}
-	let mut state [16]u32 = [
-		cv[0], cv[1], cv[2], cv[3],
-		cv[4], cv[5], cv[6], cv[7],
-		IV[0], IV[1], IV[2], IV[3],
-		(counter & 0xFFFFFFFF) cast u32,
-		((counter >> 32) & 0xFFFFFFFF) cast u32,
-		block_len cast u32,
-		flags cast u32
-	];
+	let mut v0 = cv[0];
+	let mut v1 = cv[1];
+	let mut v2 = cv[2];
+	let mut v3 = cv[3];
+	let mut v4 = cv[4];
+	let mut v5 = cv[5];
+	let mut v6 = cv[6];
+	let mut v7 = cv[7];
+	let mut v8 = IV[0];
+	let mut v9 = IV[1];
+	let mut v10 = IV[2];
+	let mut v11 = IV[3];
+	let mut v12 = counter cast u32;
+	let mut v13 = (counter >> 32) cast u32;
+	let mut v14 = block_len cast u32;
+	let mut v15 = flags cast u32;
 
-	round_fn(state[..].ptr, m[..].ptr);
-	permute(m[..].ptr);
-	round_fn(state[..].ptr, m[..].ptr);
-	permute(m[..].ptr);
-	round_fn(state[..].ptr, m[..].ptr);
-	permute(m[..].ptr);
-	round_fn(state[..].ptr, m[..].ptr);
-	permute(m[..].ptr);
-	round_fn(state[..].ptr, m[..].ptr);
-	permute(m[..].ptr);
-	round_fn(state[..].ptr, m[..].ptr);
-	permute(m[..].ptr);
-	round_fn(state[..].ptr, m[..].ptr);
-
-	for let mut i usize = 0; i < 8; i += 1 {
-		state[i] ^= state[i + 8];
-		state[i + 8] ^= cv[i];
+	for let mut r usize = 0; r < 7; r += 1 {
+		g(&v0, &v4, &v8, &v12, m[MSG_SCHEDULE[r][0]], m[MSG_SCHEDULE[r][1]]);
+		g(&v1, &v5, &v9, &v13, m[MSG_SCHEDULE[r][2]], m[MSG_SCHEDULE[r][3]]);
+		g(&v2, &v6, &v10, &v14, m[MSG_SCHEDULE[r][4]], m[MSG_SCHEDULE[r][5]]);
+		g(&v3, &v7, &v11, &v15, m[MSG_SCHEDULE[r][6]], m[MSG_SCHEDULE[r][7]]);
+		g(&v0, &v5, &v10, &v15, m[MSG_SCHEDULE[r][8]], m[MSG_SCHEDULE[r][9]]);
+		g(&v1, &v6, &v11, &v12, m[MSG_SCHEDULE[r][10]], m[MSG_SCHEDULE[r][11]]);
+		g(&v2, &v7, &v8, &v13, m[MSG_SCHEDULE[r][12]], m[MSG_SCHEDULE[r][13]]);
+		g(&v3, &v4, &v9, &v14, m[MSG_SCHEDULE[r][14]], m[MSG_SCHEDULE[r][15]]);
 	}
-	state
+
+	[
+		v0 ^ v8,
+		v1 ^ v9,
+		v2 ^ v10,
+		v3 ^ v11,
+		v4 ^ v12,
+		v5 ^ v13,
+		v6 ^ v14,
+		v7 ^ v15,
+		v8 ^ cv[0],
+		v9 ^ cv[1],
+		v10 ^ cv[2],
+		v11 ^ cv[3],
+		v12 ^ cv[4],
+		v13 ^ cv[5],
+		v14 ^ cv[6],
+		v15 ^ cv[7]
+	]
 }
 
 struct Output {
@@ -159,37 +138,42 @@ struct Output {
 
 impl Output {
 	fn chaining_value(self *Self) [8]u32 {
-		let words = compress(
-			self.input_cv[..].ptr,
-			self.block[..].ptr,
-			self.block_len,
-			self.counter,
-			self.flags
-		);
-		first_eight_words(words[..].ptr)
+		first_eight_words(
+			compress(
+				self.input_cv[..].ptr,
+				self.block[..],
+				self.block_len,
+				self.counter,
+				self.flags
+			)
+		)
 	}
 
-	fn root_bytes(self *Self, out [*]mut u8, out_len usize) {
+	fn root_bytes(self *Self, out []mut u8) {
 		let mut counter u64 = 0;
 		let mut offset usize = 0;
-		for offset < out_len {
+		for offset < out.len {
 			let words = compress(
 				self.input_cv[..].ptr,
-				self.block[..].ptr,
+				self.block[..],
 				self.block_len,
 				counter,
 				self.flags | flag.ROOT
 			);
-			let mut block_buf [64]u8;
-			for let mut i usize = 0; i < 16; i += 1 {
-				le.encode(block_buf[..].ptr, i * 4, words[i]);
+			let rem = out.len - offset;
+			if rem >= 64 {
+				for let mut i usize = 0; i < 16; i += 1 {
+					std.bit.endian.write.le<u32>(out[offset + i * 4..], words[i]);
+				}
+				offset += 64;
+			} else {
+				let mut block_buf [64]u8;
+				for let mut i usize = 0; i < 16; i += 1 {
+					std.bit.endian.write.le<u32>(block_buf[i * 4..], words[i]);
+				}
+				std.mem.copy(out[offset..].ptr, block_buf[..].ptr, rem);
+				offset += rem;
 			}
-			let rem = out_len - offset;
-			let take = if rem < 64 { rem } else { 64 };
-			for let mut i usize = 0; i < take; i += 1 {
-				out[offset + i] = block_buf[i];
-			}
-			offset += take;
 			counter += 1;
 		}
 	}
@@ -205,25 +189,23 @@ struct ChunkState {
 }
 
 impl ChunkState {
-	fn init(key_words [*]u32, chunk_counter u64, flags u8) ChunkState {
-		let mut cs ChunkState;
-		for let mut i usize = 0; i < 8; i += 1 {
-			cs.cv[i] = key_words[i];
-		}
+	fn init(key_words [8]u32, chunk_counter u64, flags u8) Self {
+		let mut cs Self;
+		cs.cv = key_words;
 		cs.chunk_counter = chunk_counter;
-		for let mut i usize = 0; i < 64; i += 1 {
-			cs.buf[i] = 0;
-		}
+		std.mem.zero(cs.buf[..].ptr, 64);
 		cs.buf_len = 0;
 		cs.blocks_compressed = 0;
 		cs.flags = flags;
 		cs
 	}
 
+	$opt.inline
 	fn len(self *Self) usize {
-		(length.BLOCK * (self.blocks_compressed cast usize)) + (self.buf_len cast usize)
+		length.BLOCK * self.blocks_compressed cast usize + self.buf_len cast usize
 	}
 
+	$opt.inline
 	fn start_flag(self *Self) u8 {
 		if self.blocks_compressed == 0 { flag.START } else { 0 }
 	}
@@ -231,79 +213,76 @@ impl ChunkState {
 	fn update(self *mut Self, input []u8) {
 		let mut pos usize = 0;
 		for pos < input.len {
-			if (self.buf_len cast usize) == length.BLOCK {
-				let block_flags = self.flags | self.start_flag();
-				let words = compress(
-					self.cv[..].ptr,
-					self.buf[..].ptr,
-					length.BLOCK cast u8,
-					self.chunk_counter,
-					block_flags
+			if self.buf_len cast usize == length.BLOCK {
+				self.cv = first_eight_words(
+					compress(
+						self.cv[..].ptr,
+						self.buf[..],
+						length.BLOCK cast _,
+						self.chunk_counter,
+						self.flags | self.start_flag()
+					)
 				);
-				self.cv = first_eight_words(words[..].ptr);
 				self.blocks_compressed += 1;
-				for let mut i usize = 0; i < 64; i += 1 {
-					self.buf[i] = 0;
-				}
+				std.mem.zero(self.buf[..].ptr, 64);
 				self.buf_len = 0;
 			}
-			let want = length.BLOCK - (self.buf_len cast usize);
+			// Compress full 64-byte blocks directly when buffer is empty and more bytes follow.
+			if self.buf_len == 0 {
+				for input.len - pos > length.BLOCK {
+					self.cv = first_eight_words(
+						compress(
+							self.cv[..].ptr,
+							input[pos..pos + length.BLOCK],
+							length.BLOCK cast _,
+							self.chunk_counter,
+							self.flags | self.start_flag()
+						)
+					);
+					self.blocks_compressed += 1;
+					pos += length.BLOCK;
+				}
+			}
+			let want = length.BLOCK - self.buf_len cast usize;
 			let avail = input.len - pos;
 			let take = if want < avail { want } else { avail };
-			for let mut i usize = 0; i < take; i += 1 {
-				self.buf[(self.buf_len cast usize) + i] = input[pos + i];
-			}
-			self.buf_len += take cast u8;
+			std.mem.copy(self.buf[self.buf_len cast usize..].ptr, input[pos..].ptr, take);
+			self.buf_len += take cast _;
 			pos += take;
 		}
 	}
 
 	fn output(self *Self) Output {
-		let mut out Output;
-		for let mut i usize = 0; i < 8; i += 1 {
-			out.input_cv[i] = self.cv[i];
+		.{
+			input_cv = self.cv,
+			block = self.buf,
+			block_len = self.buf_len,
+			counter = self.chunk_counter,
+			flags = self.flags | self.start_flag() | flag.END
 		}
-		for let mut i usize = 0; i < 64; i += 1 {
-			out.block[i] = self.buf[i];
-		}
-		out.block_len = self.buf_len;
-		out.counter = self.chunk_counter;
-		out.flags = self.flags | self.start_flag() | flag.END;
-		out
 	}
 }
 
 mod parent {
-	pub fn output(
-		left_cv [*]u32,
-		right_cv [*]u32,
-		key_words [*]u32,
-		flags u8
-	) Output {
+	pub fn output(left_cv [*]u32, right_cv [*]u32, key_words [8]u32, flags u8) Output {
 		let mut out Output;
+		out.input_cv = key_words;
 		for let mut i usize = 0; i < 8; i += 1 {
-			out.input_cv[i] = key_words[i];
-			le.encode(out.block[..].ptr, i * 4, left_cv[i]);
-			le.encode(out.block[..].ptr, 32 + i * 4, right_cv[i]);
+			std.bit.endian.write.le<u32>(out.block[i * 4..], left_cv[i]);
+			std.bit.endian.write.le<u32>(out.block[32 + i * 4..], right_cv[i]);
 		}
-		out.block_len = length.BLOCK cast u8;
+		out.block_len = length.BLOCK cast _;
 		out.counter = 0;
 		out.flags = flag.PARENT | flags;
 		out
 	}
 
-	pub fn cv(
-		left_cv [*]u32,
-		right_cv [*]u32,
-		key_words [*]u32,
-		flags u8
-	) [8]u32 {
-		let out = output(left_cv, right_cv, key_words, flags);
-		out.chaining_value()
+	pub fn cv(left_cv [*]u32, right_cv [*]u32, key_words [8]u32, flags u8) [8]u32 {
+		output(left_cv, right_cv, key_words, flags).chaining_value()
 	}
 }
 
-/// Streaming BLAKE3-256 cryptographic hasher.
+/// Streaming BLAKE3 cryptographic hasher (standard, keyed, key-derivation, and XOF modes).
 pub struct Hasher {
 	chunk_state ChunkState,
 	key_words [8]u32,
@@ -313,11 +292,9 @@ pub struct Hasher {
 }
 
 impl Hasher {
-	fn init_internal(key_words [*]u32, flags u8) Hasher {
-		let mut h Hasher;
-		for let mut i usize = 0; i < 8; i += 1 {
-			h.key_words[i] = key_words[i];
-		}
+	fn init_internal(key_words [8]u32, flags u8) Self {
+		let mut h Self;
+		h.key_words = key_words;
 		h.chunk_state = ChunkState.init(key_words, 0, flags);
 		h.cv_stack_len = 0;
 		h.flags = flags;
@@ -325,33 +302,40 @@ impl Hasher {
 	}
 
 	/// Initializes a standard BLAKE3-256 hasher.
-	pub fn init() Hasher {
-		init_internal(IV[..].ptr, 0)
+	pub export fn init() Self {
+		init_internal(IV, 0)
 	}
 
 	/// Initializes a keyed BLAKE3-256 hasher with a 32-byte secret `key`.
-	pub fn init_keyed(key [*]u8) Hasher {
-		let mut kw [8]u32;
-		words_from_le_bytes(key, kw[..].ptr);
-		init_internal(kw[..].ptr, flag.KEYED)
+	pub export fn init_keyed(key [32]u8) Self {
+		init_internal(words_from_le_bytes(key[..]), flag.KEYED)
 	}
 
-	fn push_stack(self *mut Self, cv [*]u32) {
-		let idx = self.cv_stack_len cast usize;
-		for let mut i usize = 0; i < 8; i += 1 {
-			self.cv_stack[idx][i] = cv[i];
+	/// Initializes a BLAKE3 key-derivation hasher for domain-separation `context`.
+	pub export fn init_derive_key(context []u8) Self {
+		let mut ctx_hasher = init_internal(IV, flag.DERIVE_CONTEXT);
+		ctx_hasher.update(context);
+		let ctx_key = ctx_hasher.finalize();
+		ctx_hasher.clear();
+		init_internal(words_from_le_bytes(ctx_key[..]), flag.DERIVE_MATERIAL)
+	}
+
+	/// Zeroizes internal key material and buffered state with volatile writes.
+	pub export fn clear(self *mut Self) {
+		let raw [*]mut volatile u8 = self cast _;
+		for let mut i usize = 0; i < @of.size(Self); i += 1 {
+			raw[i] = 0;
 		}
+	}
+
+	fn push_stack(self *mut Self, cv [8]u32) {
+		self.cv_stack[self.cv_stack_len cast usize] = cv;
 		self.cv_stack_len += 1;
 	}
 
 	fn pop_stack(self *mut Self) [8]u32 {
 		self.cv_stack_len -= 1;
-		let idx = self.cv_stack_len cast usize;
-		let mut cv [8]u32;
-		for let mut i usize = 0; i < 8; i += 1 {
-			cv[i] = self.cv_stack[idx][i];
-		}
-		cv
+		self.cv_stack[self.cv_stack_len cast usize]
 	}
 
 	fn add_chunk_chaining_value(self *mut Self, new_cv [8]u32, total_chunks u64) {
@@ -359,36 +343,13 @@ impl Hasher {
 		let mut chunks = total_chunks;
 		for (chunks & 1) == 0 {
 			let left = self.pop_stack();
-			cv = parent.cv(left[..].ptr, cv[..].ptr, self.key_words[..].ptr, self.flags);
+			cv = parent.cv(left[..].ptr, cv[..].ptr, self.key_words, self.flags);
 			chunks >>= 1;
 		}
-		self.push_stack(cv[..].ptr);
+		self.push_stack(cv);
 	}
 
-	/// Feeds `input` bytes into the streaming hasher.
-	pub fn update(self *mut Self, input []u8) {
-		let mut pos usize = 0;
-		for pos < input.len {
-			if self.chunk_state.len() == length.CHUNK {
-				let chunk_cv = self.chunk_state.output().chaining_value();
-				let total_chunks = self.chunk_state.chunk_counter + 1;
-				self.add_chunk_chaining_value(chunk_cv, total_chunks);
-				self.chunk_state = ChunkState.init(
-					self.key_words[..].ptr,
-					total_chunks,
-					self.flags
-				);
-			}
-			let want = length.CHUNK - self.chunk_state.len();
-			let avail = input.len - pos;
-			let take = if want < avail { want } else { avail };
-			self.chunk_state.update(input[pos..(pos + take)]);
-			pos += take;
-		}
-	}
-
-	/// Finalizes the hash and returns the 32-byte digest.
-	pub fn finalize(self *Self) [32]u8 {
+	fn root_output(self *Self) Output {
 		let mut out = self.chunk_state.output();
 		let mut parent_nodes = self.cv_stack_len cast usize;
 		for parent_nodes > 0 {
@@ -397,12 +358,42 @@ impl Hasher {
 			out = parent.output(
 				self.cv_stack[parent_nodes][..].ptr,
 				right_cv[..].ptr,
-				self.key_words[..].ptr,
+				self.key_words,
 				self.flags
 			);
 		}
+		out
+	}
+
+	/// Feeds `input` bytes into the streaming hasher.
+	pub export fn update(self *mut Self, input []u8) {
+		let mut pos usize = 0;
+		for pos < input.len {
+			if self.chunk_state.len() == length.CHUNK {
+				let total_chunks = self.chunk_state.chunk_counter + 1;
+				self.add_chunk_chaining_value(
+					self.chunk_state.output().chaining_value(),
+					total_chunks
+				);
+				self.chunk_state = ChunkState.init(self.key_words, total_chunks, self.flags);
+			}
+			let want = length.CHUNK - self.chunk_state.len();
+			let avail = input.len - pos;
+			let take = if want < avail { want } else { avail };
+			self.chunk_state.update(input[pos..pos + take]);
+			pos += take;
+		}
+	}
+
+	/// Finalizes the hash and writes `out.len` XOF output bytes into `out`.
+	pub export fn finalize_into(self *Self, out []mut u8) {
+		self.root_output().root_bytes(out);
+	}
+
+	/// Finalizes the hash and returns the 32-byte digest.
+	pub export fn finalize(self *Self) [32]u8 {
 		let mut digest [32]u8;
-		out.root_bytes(digest[..].ptr, length.DIGEST);
+		self.finalize_into(digest[..]);
 		digest
 	}
 }
@@ -412,4 +403,22 @@ pub export fn hash(data []u8) [32]u8 {
 	let mut h = Hasher.init();
 	h.update(data);
 	h.finalize()
+}
+
+/// Computes the 32-byte keyed BLAKE3-256 MAC of `data` using `key`.
+pub export fn keyed(key [32]u8, data []u8) [32]u8 {
+	let mut h = Hasher.init_keyed(key);
+	h.update(data);
+	let out = h.finalize();
+	h.clear();
+	out
+}
+
+/// Derives a 32-byte key from domain-separation `context` and input key `material`.
+pub export fn derive_key(context []u8, material []u8) [32]u8 {
+	let mut h = Hasher.init_derive_key(context);
+	h.update(material);
+	let out = h.finalize();
+	h.clear();
+	out
 }

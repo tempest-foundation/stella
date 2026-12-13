@@ -4,6 +4,7 @@ import "char_test.sl";
 import "debug_test.sl";
 import "err_test.sl";
 import "harness.sl";
+import "hash_test.sl";
 import "mem_test.sl";
 import "rt_test.sl";
 import "std/str.sl";
@@ -20,6 +21,7 @@ pub fn main() u8 {
 	tests.char.run(&s);
 	tests.debug.run(&s);
 	tests.err.run(&s);
+	tests.hash.run(&s);
 	tests.mem.run(&s);
 	tests.rt.run(&s);
 	tests.str.run(&s);
