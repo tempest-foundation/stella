@@ -9,7 +9,8 @@ struct Node {
 struct Chunk {
 	next ?*mut Self,
 	size usize,
-	align usize
+	align usize,
+	data_offset usize
 }
 
 /// Fixed-size block pool allocator with O(1) allocation and deallocation.
@@ -35,13 +36,12 @@ impl<A std.mem.Allocator> Allocator<A> {
 		}
 		let min_size = @of.size(Node);
 		let min_align = @of.align(Node);
-		let eff_align usize = if block_align > min_align { block_align } else { min_align };
-		let raw_size usize = if block_size > min_size { block_size } else { min_size };
-		let mut eff_size usize = 0;
-		match std.mem.align.up(raw_size, eff_align) {
-			.Some(v) => eff_size = v,
+		let eff_align = if block_align > min_align { block_align } else { min_align };
+		let raw_size = if block_size > min_size { block_size } else { min_size };
+		let eff_size = match std.mem.align.up(raw_size, eff_align) {
+			.Some(v) => v,
 			.None => return .Err(.CannotAllocateMemory)
-		}
+		};
 		.Ok(.{
 			backing = backing,
 			chunks = null,
@@ -54,13 +54,13 @@ impl<A std.mem.Allocator> Allocator<A> {
 
 	/// Releases all chunks allocated by this pool back to the backing allocator.
 	pub fn deinit(self *mut Self) {
-		let mut curr ?*mut Chunk = self.chunks;
+		let mut curr = self.chunks;
 		for {
-			let c ?*mut Chunk = curr;
+			let c = curr;
 			if c == null {
 				break;
 			}
-			let next ?*mut Chunk = c.next;
+			let next = c.next;
 			self.backing.free(c cast _, c.size, c.align);
 			curr = next;
 		}
@@ -68,33 +68,76 @@ impl<A std.mem.Allocator> Allocator<A> {
 		self.free_list = null;
 	}
 
+	/// Returns all allocated slots across all chunks to the free list without releasing chunks.
+	pub fn reset(self *mut Self) {
+		self.free_list = null;
+		let mut curr = self.chunks;
+		for {
+			let c = curr;
+			if c == null {
+				break;
+			}
+			self.push_chunk_slots(c);
+			curr = c.next;
+		}
+	}
+
+	/// Returns `true` if `ptr` points to the exact start of a slot owned by this pool.
+	pub fn owns(self *Self, ptr *u8) bool {
+		let addr usize = ptr cast _;
+		let mut curr = self.chunks;
+		for {
+			let c = curr;
+			if c == null {
+				break;
+			}
+			let data_start = (c cast usize) + c.data_offset;
+			let data_len = c.size - c.data_offset;
+			if addr >= data_start && addr - data_start < data_len {
+				return ((addr - data_start) % self.block_size) == 0;
+			}
+			curr = c.next;
+		}
+		false
+	}
+
 	/// Returns the effective size in bytes of each pooled block.
+	$opt.inline
 	pub fn slot_size(self *Self) usize {
 		self.block_size
 	}
 
-	fn grow(self *mut Self) std.err.Code {
-		let max_size = (0 cast usize) -% 1;
-		let mut data_offset usize = 0;
-		match std.mem.align.up(@of.size(Chunk), self.block_align) {
-			.Some(v) => data_offset = v,
-			.None => return .CannotAllocateMemory
+	fn push_chunk_slots(self *mut Self, chunk *mut Chunk) {
+		let base = (chunk cast [*]mut u8) + chunk.data_offset;
+		let mut i = self.blocks_per_chunk;
+		for i > 0 {
+			i -= 1;
+			let node *mut Node = (base + i * self.block_size) cast _;
+			node.next = self.free_list;
+			self.free_list = node;
 		}
-		if self.blocks_per_chunk > max_size / self.block_size {
+	}
+
+	fn grow(self *mut Self) std.err.Code {
+		let data_offset = match std.mem.align.up(@of.size(Chunk), self.block_align) {
+			.Some(v) => v,
+			.None => return .CannotAllocateMemory
+		};
+		if self.blocks_per_chunk > std.mem.MAX_USIZE / self.block_size {
 			return .CannotAllocateMemory;
 		}
 		let blocks_bytes = self.block_size * self.blocks_per_chunk;
-		if blocks_bytes > max_size - data_offset {
+		if blocks_bytes > std.mem.MAX_USIZE - data_offset {
 			return .CannotAllocateMemory;
 		}
 		let chunk_size = data_offset + blocks_bytes;
 		let header_align = @of.align(Chunk);
-		let chunk_align usize = if self.block_align > header_align {
+		let chunk_align = if self.block_align > header_align {
 			self.block_align
 		} else {
 			header_align
 		};
-		let raw *mut u8 = match self.backing.alloc(chunk_size, chunk_align) {
+		let raw = match self.backing.alloc(chunk_size, chunk_align) {
 			.Ok(p) => p,
 			.Err(e) => return e
 		};
@@ -102,18 +145,9 @@ impl<A std.mem.Allocator> Allocator<A> {
 		chunk.next = self.chunks;
 		chunk.size = chunk_size;
 		chunk.align = chunk_align;
+		chunk.data_offset = data_offset;
 		self.chunks = chunk;
-		let base = (raw cast usize) + data_offset;
-		let mut i = self.blocks_per_chunk;
-		for i > 0 {
-			i -= 1;
-			let node ?*mut Node = (base + i * self.block_size) cast ?*mut Node;
-			if node == null {
-				return .CannotAllocateMemory;
-			}
-			node.next = self.free_list;
-			self.free_list = node;
-		}
+		self.push_chunk_slots(chunk);
 		.Success
 	}
 }
@@ -137,7 +171,7 @@ impl<A std.mem.Allocator> std.mem.Allocator for Allocator<A> {
 				return .Err(err);
 			}
 		}
-		let node ?*mut Node = self.free_list;
+		let node = self.free_list;
 		if node == null {
 			return .Err(.CannotAllocateMemory);
 		}
@@ -145,7 +179,7 @@ impl<A std.mem.Allocator> std.mem.Allocator for Allocator<A> {
 		.Ok(node cast _)
 	}
 
-	/// Succeeds in place when `new_size` and `align` remain within the pool block limits.
+	/// Succeeds in place when `ptr` is owned and `new_size`/`align` fit the pool block limits.
 	pub fn resize(
 		self *mut Self,
 		ptr *mut u8,
@@ -153,26 +187,27 @@ impl<A std.mem.Allocator> std.mem.Allocator for Allocator<A> {
 		new_size usize,
 		align usize
 	) bool {
-		let _ = ptr;
 		if old_size == 0
 			|| new_size == 0
-			|| !std.mem.is_valid_align(align) {
+			|| !std.mem.is_valid_align(align)
+			|| old_size > self.block_size
+			|| new_size > self.block_size
+			|| align > self.block_align {
 			return false;
 		}
-		return old_size <= self.block_size
-			&& new_size <= self.block_size
-			&& align <= self.block_align;
+		self.owns(ptr cast _)
 	}
 
-	/// Returns a block back to the pool free list.
+	/// Returns an owned block back to the pool free list.
 	pub fn free(self *mut Self, ptr *u8, size usize, align usize) {
 		if size == 0
 			|| !std.mem.is_valid_align(align)
 			|| size > self.block_size
-			|| align > self.block_align {
+			|| align > self.block_align
+			|| !self.owns(ptr) {
 			return;
 		}
-		let node *mut Node = (ptr mutcast) cast *mut Node;
+		let node *mut Node = (ptr mutcast) cast _;
 		node.next = self.free_list;
 		self.free_list = node;
 	}

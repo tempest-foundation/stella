@@ -5,7 +5,8 @@ import "std/err.sl";
 /// Bump allocator operating over a caller-owned byte slice without heap allocation.
 pub struct Allocator {
 	buffer []mut u8,
-	offset usize
+	offset usize,
+	last_offset usize
 }
 
 impl Allocator {
@@ -13,21 +14,39 @@ impl Allocator {
 	pub export fn init(buffer []mut u8) Allocator {
 		.{
 			buffer = buffer,
-			offset = 0
+			offset = 0,
+			last_offset = 0
+		}
+	}
+
+	/// Captures the current bump offset for a later `rewind`.
+	$opt.inline
+	pub export fn mark(self *Self) usize {
+		self.offset
+	}
+
+	/// Rewinds the bump offset back to a previously captured `mark`.
+	pub export fn rewind(self *mut Self, mark usize) {
+		if mark <= self.offset {
+			self.offset = mark;
+			self.last_offset = mark;
 		}
 	}
 
 	/// Resets the bump offset to zero, invalidating all prior allocations.
 	pub export fn reset(self *mut Self) {
 		self.offset = 0;
+		self.last_offset = 0;
 	}
 
 	/// Returns the number of bytes currently consumed from the backing buffer.
+	$opt.inline
 	pub export fn used(self *Self) usize {
 		self.offset
 	}
 
 	/// Returns the number of unused bytes remaining in the backing buffer.
+	$opt.inline
 	pub export fn remaining(self *Self) usize {
 		if self.offset >= self.buffer.len {
 			return 0;
@@ -36,6 +55,7 @@ impl Allocator {
 	}
 
 	/// Returns `true` if `ptr` points within the backing buffer.
+	$opt.inline
 	pub export fn owns(self *Self, ptr *u8) bool {
 		let base usize = self.buffer.ptr cast _;
 		let addr usize = ptr cast _;
@@ -56,22 +76,21 @@ impl std.mem.Allocator for Allocator {
 		if self.offset > self.buffer.len {
 			return .Err(.InvalidArgument);
 		}
-		let max_size = (0 cast usize) -% 1;
 		let base usize = self.buffer.ptr cast _;
-		if self.offset > max_size - base {
+		if self.offset > std.mem.MAX_USIZE - base {
 			return .Err(.CannotAllocateMemory);
 		}
 		let current = base + self.offset;
-		let mut aligned usize = 0;
-		match std.mem.align.up(current, align) {
-			.Some(v) => aligned = v,
+		let aligned = match std.mem.align.up(current, align) {
+			.Some(v) => v,
 			.None => return .Err(.CannotAllocateMemory)
-		}
+		};
 		let padding = aligned - current;
 		let avail = self.buffer.len - self.offset;
 		if padding > avail || size > avail - padding {
 			return .Err(.CannotAllocateMemory);
 		}
+		self.last_offset = self.offset;
 		self.offset += padding + size;
 		.Ok((self.buffer.ptr + (aligned - base)) cast _)
 	}
@@ -87,7 +106,7 @@ impl std.mem.Allocator for Allocator {
 		if old_size == 0 || new_size == 0 || !std.mem.is_valid_align(align) {
 			return false;
 		}
-		if !self.owns(ptr cast _) {
+		if ((ptr cast usize) & (align - 1)) != 0 || !self.owns(ptr cast _) {
 			return false;
 		}
 		let base usize = self.buffer.ptr cast _;
@@ -110,18 +129,20 @@ impl std.mem.Allocator for Allocator {
 		new_size <= old_size
 	}
 
-	/// Reclaims `ptr` if it was the most recent allocation; otherwise leaves it until `reset`.
+	/// Reclaims `ptr` (including alignment padding) if it was the most recent allocation.
 	pub export fn free(self *mut Self, ptr *u8, size usize, align usize) {
 		if size == 0 || !std.mem.is_valid_align(align) {
 			return;
 		}
-		if !self.owns(ptr) {
+		if ((ptr cast usize) & (align - 1)) != 0 || !self.owns(ptr) {
 			return;
 		}
 		let base usize = self.buffer.ptr cast _;
 		let rel = (ptr cast usize) - base;
 		if rel <= self.offset && size <= self.offset - rel && rel + size == self.offset {
-			self.offset -= size;
+			let next_offset = if self.last_offset <= rel { self.last_offset } else { rel };
+			self.offset = next_offset;
+			self.last_offset = next_offset;
 		}
 	}
 }

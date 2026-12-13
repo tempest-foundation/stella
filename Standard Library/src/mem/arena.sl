@@ -9,6 +9,14 @@ struct Slab {
 	next ?*mut Self,
 	size usize,
 	align usize,
+	used usize,
+	last_used usize
+}
+
+/// Saved position within an arena `Allocator` for scoped `rewind`.
+pub struct Mark {
+	slab ?*mut Slab,
+	slab_next ?*mut Slab,
 	used usize
 }
 
@@ -26,7 +34,7 @@ impl<A std.mem.Allocator> Allocator<A> {
 		slab_size usize = DEFAULT_SLAB_SIZE
 	) Allocator<A> {
 		let min_slab = @of.size(Slab);
-		let effective_size usize = if slab_size > min_slab { slab_size } else { min_slab };
+		let effective_size = if slab_size > min_slab { slab_size } else { min_slab };
 		.{
 			backing = backing,
 			head = null,
@@ -34,31 +42,87 @@ impl<A std.mem.Allocator> Allocator<A> {
 		}
 	}
 
-	fn free_slabs(self *mut Self, mut slab ?*mut Slab) {
+	fn free_slabs_until(self *mut Self, mut slab ?*mut Slab, stop ?*mut Slab) {
 		for {
-			let current ?*mut Slab = slab;
-			if current == null {
+			let current = slab;
+			if current == stop || current == null {
 				break;
 			}
 			slab = current.next;
-			self.backing.free(current cast *u8, current.size, current.align);
+			self.backing.free(current cast _, current.size, current.align);
 		}
+	}
+
+	/// Captures the current arena position for a later `rewind`.
+	pub fn mark(self *Self) Mark {
+		let head = self.head;
+		if head == null {
+			return .{ slab = null, slab_next = null, used = 0 };
+		}
+		.{
+			slab = head,
+			slab_next = head.next,
+			used = head.used
+		}
+	}
+
+	/// Rewinds the arena to a previously captured `Mark`, releasing newer slabs.
+	pub fn rewind(self *mut Self, m Mark) {
+		let target = m.slab;
+		if target == null {
+			self.free_slabs_until(self.head, null);
+			self.head = null;
+			return;
+		}
+		// Verify `target` is still live in the slab chain before freeing anything.
+		let mut probe = self.head;
+		let mut found = false;
+		for {
+			let cur = probe;
+			if cur == null {
+				break;
+			}
+			if cur == target {
+				found = true;
+				break;
+			}
+			probe = cur.next;
+		}
+		if !found {
+			return;
+		}
+		self.free_slabs_until(self.head, target);
+		self.head = target;
+		// Release any oversized slabs linked behind `target` after `mark`.
+		self.free_slabs_until(target.next, m.slab_next);
+		target.next = m.slab_next;
+		let min_used = @of.size(Slab);
+		let clamped = if m.used < min_used {
+			min_used
+		} else if m.used > target.size {
+			target.size
+		} else {
+			m.used
+		};
+		target.used = clamped;
+		target.last_used = clamped;
 	}
 
 	/// Releases all slabs except the active slab, resetting it for reuse.
 	pub fn reset(self *mut Self) {
-		let head ?*mut Slab = self.head;
+		let head = self.head;
 		if head == null {
 			return;
 		}
-		self.free_slabs(head.next);
+		self.free_slabs_until(head.next, null);
 		head.next = null;
 		head.used = @of.size(Slab);
+		head.last_used = @of.size(Slab);
 	}
 
 	/// Releases all memory allocated by this arena back to its backing allocator.
 	pub fn deinit(self *mut Self) {
-		self.free_slabs(self.head);
+		self.free_slabs_until(self.head, null);
 		self.head = null;
 	}
 }
@@ -73,19 +137,19 @@ impl<A std.mem.Allocator> std.mem.Allocator for Allocator<A> {
 		if size == 0 || !std.mem.is_valid_align(align) {
 			return .Err(.InvalidArgument);
 		}
-		let max_size = (0 cast usize) -% 1;
-		let head ?*mut Slab = self.head;
+		let head = self.head;
 		if head != null {
 			let base = head cast usize;
-			if head.used <= head.size && head.used <= max_size - base {
+			if head.used <= head.size && head.used <= std.mem.MAX_USIZE - base {
 				let current = base + head.used;
 				match std.mem.align.up(current, align) {
 					.Some(aligned) => {
 						let padding = aligned - current;
 						let avail = head.size - head.used;
 						if padding <= avail && size <= avail - padding {
+							head.last_used = head.used;
 							head.used += padding + size;
-							let bytes [*]mut u8 = head cast [*]mut u8;
+							let bytes [*]mut u8 = head cast _;
 							return .Ok(&bytes[aligned - base]);
 						}
 					}
@@ -95,30 +159,36 @@ impl<A std.mem.Allocator> std.mem.Allocator for Allocator<A> {
 		}
 		let header_size = @of.size(Slab);
 		let header_align = @of.align(Slab);
-		let slab_align usize = if align > header_align { align } else { header_align };
-		let mut data_offset usize = 0;
-		match std.mem.align.up(header_size, align) {
-			.Some(v) => { data_offset = v; }
+		let slab_align = if align > header_align { align } else { header_align };
+		let data_offset = match std.mem.align.up(header_size, align) {
+			.Some(v) => v,
 			.None => return .Err(.CannotAllocateMemory)
-		}
-		if size > max_size - data_offset {
+		};
+		if size > std.mem.MAX_USIZE - data_offset {
 			return .Err(.CannotAllocateMemory);
 		}
 		let min_needed = data_offset + size;
-		let base_slab usize = if self.default_slab_size > header_size {
+		let base_slab = if self.default_slab_size > header_size {
 			self.default_slab_size
 		} else {
 			DEFAULT_SLAB_SIZE
 		};
-		let slab_size usize = if min_needed > base_slab { min_needed } else { base_slab };
+		let slab_size = if min_needed > base_slab { min_needed } else { base_slab };
 		let raw = std.err.try!(self.backing.alloc(slab_size, slab_align));
 		let slab *mut Slab = raw cast _;
-		slab.next = self.head;
 		slab.size = slab_size;
 		slab.align = slab_align;
 		slab.used = min_needed;
-		self.head = slab;
-		let bytes [*]mut u8 = raw cast [*]mut u8;
+		slab.last_used = header_size;
+		// Avoid stranding remaining free space in `head` when allocating a dedicated large slab.
+		if head != null && slab_size - min_needed < head.size - head.used {
+			slab.next = head.next;
+			head.next = slab;
+		} else {
+			slab.next = head;
+			self.head = slab;
+		}
+		let bytes [*]mut u8 = raw cast _;
 		.Ok(&bytes[data_offset])
 	}
 
@@ -133,7 +203,10 @@ impl<A std.mem.Allocator> std.mem.Allocator for Allocator<A> {
 		if old_size == 0 || new_size == 0 || !std.mem.is_valid_align(align) {
 			return false;
 		}
-		let head ?*mut Slab = self.head;
+		if ((ptr cast usize) & (align - 1)) != 0 {
+			return false;
+		}
+		let head = self.head;
 		if head == null {
 			return false;
 		}
@@ -162,10 +235,13 @@ impl<A std.mem.Allocator> std.mem.Allocator for Allocator<A> {
 		new_size <= old_size
 	}
 
-	/// Reclaims `ptr` if it was the most recent allocation in the active slab.
+	/// Reclaims `ptr` (including its alignment padding) if it was the most recent allocation.
 	pub fn free(self *mut Self, ptr *u8, size usize, align usize) {
-		let head ?*mut Slab = self.head;
+		let head = self.head;
 		if size == 0 || !std.mem.is_valid_align(align) || head == null {
+			return;
+		}
+		if ((ptr cast usize) & (align - 1)) != 0 {
 			return;
 		}
 		let base = head cast usize;
@@ -178,7 +254,9 @@ impl<A std.mem.Allocator> std.mem.Allocator for Allocator<A> {
 		if rel <= head.used
 			&& size <= head.used - rel
 			&& rel + size == head.used {
-			head.used -= size;
+			let next_used = if head.last_used <= rel { head.last_used } else { rel };
+			head.used = next_used;
+			head.last_used = next_used;
 		}
 	}
 }

@@ -335,4 +335,102 @@ pub fn run(s *mut tests.harness.Suite) {
 		}
 	}
 	s.check(stress_ok, "mem.heap: stress realloc preserves payloads across moves");
+
+	// fixed.Allocator: LIFO alignment-padding reclaim, mark/rewind, resize align check.
+	let mut fbuf [256]u8;
+	let mut fa = std.mem.fixed.Allocator.init(fbuf[..]);
+	let fp1 = fa.alloc(1, 1).unwrap();
+	let u1 = fa.used();
+	let fp2 = fa.alloc(16, 64).unwrap();
+	s.check(((fp2 cast usize) & 63) == 0 && fa.used() > u1 + 16, "mem.fixed: aligned alloc padded");
+	fa.free(fp2, 16, 64);
+	s.check(fa.used() == u1, "mem.fixed: LIFO free reclaims alignment padding");
+	let fm = fa.mark();
+	let fp3 = fa.alloc(32, 16).unwrap();
+	s.check(fa.resize(fp3, 32, 64, 16), "mem.fixed: resize latest grows in place");
+	if (((fp1 cast usize) & 63) != 0) {
+		s.check(!fa.resize(fp1, 1, 1, 64), "mem.fixed: resize rejects stricter align");
+	}
+	fa.rewind(fm);
+	s.check(fa.used() == u1, "mem.fixed: rewind restores mark offset");
+	fa.reset();
+	s.check(fa.used() == 0 && fa.remaining() == 256, "mem.fixed: reset clears offset");
+
+	// arena.Allocator: LIFO padding reclaim, oversized slab non-stranding, mark/rewind.
+	let mut arena = std.mem.arena.Allocator<std.mem.page.Allocator>.init(&pa, 4096);
+	defer arena.deinit();
+	let ap1 = arena.alloc(1, 1).unwrap();
+	let ap2 = arena.alloc(16, 64).unwrap();
+	s.check(((ap2 cast usize) & 63) == 0, "mem.arena: align 64 satisfied");
+	arena.free(ap2, 16, 64);
+	let ap2_reuse = arena.alloc(16, 64).unwrap();
+	s.check(
+		(ap2_reuse cast usize) == (ap2 cast usize),
+		"mem.arena: LIFO free reclaims alignment padding"
+	);
+	let am = arena.mark();
+	// Oversized allocation must not strand free space in the active 4 KiB slab.
+	let a_big = arena.alloc(8192, 16).unwrap();
+	std.mem.set(a_big cast _, 0x77, 8192);
+	let ap3 = arena.alloc(32, 16).unwrap();
+	let diff_after_big = if (ap3 cast usize) > (ap1 cast usize) {
+		(ap3 cast usize) - (ap1 cast usize)
+	} else {
+		(ap1 cast usize) - (ap3 cast usize)
+	};
+	s.check(
+		diff_after_big < 4096,
+		"mem.arena: oversized slab does not strand active slab space"
+	);
+	// Also allocate enough to push a new active slab ahead of mark, then rewind everything.
+	let _ = arena.alloc(3000, 16).unwrap();
+	let _ = arena.alloc(3000, 16).unwrap();
+	arena.rewind(am);
+	let ap3_again = arena.alloc(32, 16).unwrap();
+	s.check(
+		(ap3_again cast usize) == (ap3 cast usize),
+		"mem.arena: rewind frees newer and oversized slabs and restores offset"
+	);
+	arena.reset();
+	let ap_reset = arena.alloc(16, 16).unwrap();
+	s.check((ap_reset cast usize) >= (ap1 cast usize) - 64, "mem.arena: reset reuses active slab");
+
+	// pool.Allocator: owns provenance, slot alignment, foreign/mid-slot guard, reset.
+	let mut pool = std.mem.pool.Allocator<std.mem.page.Allocator>.init(&pa, 32, 16, 4).unwrap();
+	defer pool.deinit();
+	let pp0 = pool.alloc(24, 8).unwrap();
+	let pp1 = pool.alloc(32, 16).unwrap();
+	let pp2 = pool.alloc(16, 16).unwrap();
+	let pp3 = pool.alloc(32, 16).unwrap();
+	// Triggers 2nd chunk allocation.
+	let pp4 = pool.alloc(32, 16).unwrap();
+	let mut foreign [32]u8;
+	let pp0_bytes [*]mut u8 = pp0 cast _;
+	let mid_slot *mut u8 = &pp0_bytes[8];
+	s.check(pool.owns(pp0 cast _) && pool.owns(pp4 cast _), "mem.pool: owns valid slots");
+	s.check(!pool.owns(foreign[..].ptr cast _), "mem.pool: rejects foreign pointer");
+	s.check(!pool.owns(mid_slot cast _), "mem.pool: rejects mid-slot pointer");
+	s.check(pool.resize(pp0, 24, 32, 16), "mem.pool: resize accepts owned slot within limit");
+	s.check(!pool.resize(foreign[..].ptr cast _, 16, 16, 8), "mem.pool: resize rejects foreign");
+	s.check(!pool.resize(mid_slot, 16, 16, 8), "mem.pool: resize rejects mid-slot");
+	// Freeing foreign or mid-slot must be ignored safely.
+	pool.free(foreign[..].ptr cast _, 16, 8);
+	pool.free(mid_slot cast _, 16, 8);
+	pool.free(pp1 cast _, 32, 16);
+	let pp_reused = pool.alloc(32, 16).unwrap();
+	s.check(
+		(pp_reused cast usize) == (pp1 cast usize),
+		"mem.pool: free/alloc ignores bad frees and reuses valid slot"
+	);
+	let _ = pp2;
+	let _ = pp3;
+	pool.reset();
+	let mut all_owned = true;
+	for let mut i usize = 0; i < 8; i += 1 {
+		let p = pool.alloc(32, 16).unwrap();
+		if !pool.owns(p cast _) {
+			all_owned = false;
+		}
+	}
+	s.check(all_owned, "mem.pool: reset reclaims all slots across chunks");
 }
