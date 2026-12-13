@@ -490,21 +490,39 @@ mod mark {
 					let methods = a.impl_methods(imp);
 					for let mut mi usize = 0; mi < (methods.len cast usize); mi += 1 {
 						let md front.aosoa.FnDeclId = .{ raw = a.span_get(methods, mi) };
-						if md.is_null() || !a.fn_flag(md, front.aosoa.decl_flag.fn_decl.PUB)
-							|| a.fn_generic_params(md).len > 0 || a.fn_body(md).is_null() {
+						if md.is_null()
+							|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.EXTERN)
+							|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.MACRO)
+							|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.CONST)
+							|| a.fn_generic_params(md).len > 0
+							|| a.fn_body(md).is_null() {
 							continue;
 						}
+						let is_pub_method bool =
+							a.fn_flag(md, front.aosoa.decl_flag.fn_decl.PUB)
+							|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.EXPORT);
 						for let mut ei usize = 0; ei < cg.sema.impl_methods.len; ei += 1 {
 							let entry middle.sema.validation.ImplMethodEntry =
 								cg.sema.impl_methods.data[ei];
-							if entry.fn_decl.eq(md) {
+							if entry.fn_decl.eq(md) && entry.target_ty.generic_args.len == 0 {
 								let fs ?*mut back.codegen.expressions.FnSlot =
 									back.codegen.expressions.find.function(cg, entry.sym.mangled);
 								if fs != null {
-									bind.llvm.core.set.linkage(
-										&fs.fn_val,
-										bind.llvm.Linkage.AvailableExternally
-									);
+									if is_pub_method {
+										bind.llvm.core.set.linkage(
+											&fs.fn_val,
+											bind.llvm.Linkage.AvailableExternally
+										);
+									} else {
+										bind.llvm.core.set.visibility(
+											&fs.fn_val,
+											bind.llvm.Visibility.Default
+										);
+										bind.llvm.core.set.linkage(
+											&fs.fn_val,
+											bind.llvm.Linkage.Internal
+										);
+									}
 								}
 							}
 						}

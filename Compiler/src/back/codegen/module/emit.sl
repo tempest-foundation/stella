@@ -237,11 +237,12 @@ pub fn emit_module(cg *mut back.codegen.expressions.CodegenState, m *front.aosoa
 				if cg.skip_imported_impls {
 					let is_generic_impl bool = entry.target_ty.generic_args.len > 0
 						|| entry.generic_params.len > 0;
+					let fn_lnk = bind.llvm.core.linkage(&fs.fn_val);
 					if !is_generic_impl
 						&& !entry.in_entry_mod
 						&& !module_contains_fn_decl(a, m.decls, entry.fn_decl)
-						&& bind.llvm.core.linkage(&fs.fn_val)
-							!= bind.llvm.Linkage.AvailableExternally {
+						&& fn_lnk != bind.llvm.Linkage.AvailableExternally
+						&& fn_lnk != bind.llvm.Linkage.Internal {
 						cg.sema.current_mod_path = prev_mod;
 						continue;
 					}

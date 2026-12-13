@@ -2619,3 +2619,81 @@ pub fn main() u8 {
 EOF
 "$compiler" "$work_dir/gen_method_main.sl" "--build.output=$work_dir/gen_method_main_bin"
 "$work_dir/gen_method_main_bin"
+
+# Imported private impl methods called by generics are emitted as internal in separate-TU mode
+cat > "$work_dir/priv_impl_lib.sl" << 'EOF'
+mod priv_impl_lib;
+
+struct Inner {
+	v i32
+}
+
+impl Inner {
+	$opt.inline
+	fn get(self *Self) i32 {
+		self.v
+	}
+
+	$!opt.inline
+	fn add_cold(self *Self, d i32) i32 {
+		self.v + d
+	}
+}
+
+pub struct PubInner {
+	pub v i32
+}
+
+impl PubInner {
+	$!opt.inline
+	fn secret(self *Self) i32 {
+		self.v * 2
+	}
+}
+
+pub struct Wrapper<T> {
+	inner Inner,
+	pub_inner PubInner,
+	tag T
+}
+
+impl<T> Wrapper<T> {
+	pub fn init(a i32, b i32, tag T) Wrapper<T> {
+		.{
+			inner = .{ v = a },
+			pub_inner = .{ v = b },
+			tag = tag
+		}
+	}
+
+	pub fn compute(self *Self) i32 {
+		self.inner.get() + self.inner.add_cold(3) + self.pub_inner.secret()
+	}
+}
+EOF
+cat > "$work_dir/priv_impl_user.sl" << 'EOF'
+import "./priv_impl_lib.sl";
+
+pub fn run() i32 {
+	let w = priv_impl_lib.Wrapper<u8>.init(4, 5, 1);
+	w.compute()
+}
+
+pub fn main() u8 {
+	if run() != 21 {
+		return 1;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/priv_impl_user.sl" --emit.ir --opt.base=perf.high "--build.output=$work_dir/priv_impl_user.ll"
+grep -Eq 'define internal .*@"[^"]*Inner\.add_cold[^"]*"' "$work_dir/priv_impl_user.ll"
+grep -Eq 'define internal .*@"[^"]*PubInner\.secret[^"]*"' "$work_dir/priv_impl_user.ll"
+"$compiler" "$work_dir/priv_impl_user.sl" --build.compile-only --opt.base=perf.high "--build.output=$work_dir/priv_impl_user.o"
+test -s "$work_dir/priv_impl_user.o"
+if llvm-nm -u "$work_dir/priv_impl_user.o" | grep -Eq 'Inner\.(get|add_cold)|PubInner\.secret'; then
+	echo "unexpected undefined private impl method in priv_impl_user.o" >&2
+	exit 1
+fi
+"$compiler" "$work_dir/priv_impl_user.sl" --opt.base=perf.high "--build.output=$work_dir/priv_impl_user_bin"
+"$work_dir/priv_impl_user_bin"
