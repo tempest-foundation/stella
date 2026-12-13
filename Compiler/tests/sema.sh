@@ -1548,3 +1548,14 @@ if "$compiler" "$work_dir/generic_unused_param.sl" --emit.ir --diag.warn-error "
 	exit 1
 fi
 grep -q "unused parameter" "$work_dir/generic_unused_param.err"
+
+expect_sema_err "const_method_as_value" '
+struct S { pub x i32 }
+impl S {
+	pub const fn get(self *Self) i32 { self.x }
+}
+fn main() u8 {
+	let _fp = S.get;
+	0
+}
+' "E_INVALID_CONSTANT"

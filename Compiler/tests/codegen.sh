@@ -1974,3 +1974,77 @@ pub fn main() u8 {
 EOF
 "$compiler" "$work_dir/bitsof_width.sl" "--build.output=$work_dir/bitsof_width_bin"
 "$work_dir/bitsof_width_bin"
+
+# Associated methods on concrete, generic, and enum types can be taken as function pointers
+cat > "$work_dir/method_fn_ptr.sl" << 'EOF'
+struct Counter {
+	pub v i32
+}
+
+impl Counter {
+	pub fn bump(self *mut Self, delta i32) i32 {
+		self.v += delta;
+		self.v
+	}
+
+	pub fn add(a i32, b i32) i32 {
+		a + b
+	}
+}
+
+enum Color u8 {
+	Red,
+	Blue
+}
+
+impl Color {
+	pub fn code(self Self) u8 {
+		match self {
+			.Red => 10,
+			.Blue => 20
+		}
+	}
+}
+
+struct Thunk<T>;
+
+impl<T> Thunk<T> {
+	pub fn read_val(ptr *opaque) T {
+		let p *T = ptr cast _;
+		*p
+	}
+}
+
+fn make_reader<T>() fn(*opaque) T {
+	Thunk<T>.read_val
+}
+
+pub fn main() u8 {
+	let mut c = Counter { v = 5 };
+	let bump_fp fn(*mut Counter, i32) i32 = Counter.bump;
+	let add_fp fn(i32, i32) i32 = Counter.add;
+	if bump_fp(&c, 7) != 12 || c.v != 12 {
+		return 1;
+	}
+	if add_fp(3, 4) != 7 {
+		return 2;
+	}
+	let color_fp fn(Color) u8 = Color.code;
+	if color_fp(.Blue) != 20 {
+		return 3;
+	}
+	let x i32 = 99;
+	let y u64 = 1234;
+	let r32 = make_reader<i32>();
+	let r64 = make_reader<u64>();
+	if r32((&x) cast *opaque) != 99 {
+		return 4;
+	}
+	if r64((&y) cast *opaque) != 1234 {
+		return 5;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/method_fn_ptr.sl" "--build.output=$work_dir/method_fn_ptr_bin"
+"$work_dir/method_fn_ptr_bin"

@@ -1615,6 +1615,55 @@ impl SemaContext {
 		elem_ty
 	}
 
+	fn resolve_member_method(
+		self *mut SemaContext,
+		e front.aosoa.ExprId,
+		u *mut middle.types.StType,
+		mem_name []u8,
+		eloc front.log.SourceLoc
+	) ?*mut middle.types.StType {
+		let a = self.aosoa;
+		for let mut ci usize = 0; ci < self.impl_consts.len; ci += 1 {
+			let ice = self.impl_consts.data[ci];
+			if middle.types.eq(ice.target_ty, u) && std.str.eq(ice.name, mem_name) {
+				a.set_expr_sema_sym(e, ice.sym cast _);
+				return self.symbol_type(ice.sym);
+			}
+		}
+		let msym = self.lookup_impl_method(u, mem_name);
+		if msym == null {
+			return null;
+		}
+		let self_ty = self.current_self_ty;
+		let in_own_impl = self_ty != null && middle.types.eq(self_ty, u);
+		if !self.in_imported_mod && !in_own_impl && u.is_foreign && !msym.is_pub {
+			let mut tb [64]u8;
+			let tstr = middle.types.format(u, &tb[0], 64);
+			let mut mb [160]u8;
+			let mut mp usize = 0;
+			put.buf.str(&mb[0], &mp, 160, "method `");
+			put.buf.str(&mb[0], &mp, 160, mem_name);
+			put.buf.str(&mb[0], &mp, 160, "` of `");
+			put.buf.str(&mb[0], &mp, 160, tstr);
+			put.buf.str(&mb[0], &mp, 160, "` is private");
+			front.log.report(self.diag, .Error, eloc, mb[0..mp], .PrivateMember);
+		}
+		if msym.fn_decl.is_valid()
+			&& a.fn_flag(msym.fn_decl, front.aosoa.decl_flag.fn_decl.CONST) {
+			front.log.report(
+				self.diag,
+				.Error,
+				eloc,
+				"cannot take the address or value of a `const fn`",
+				.InvalidConstant
+			);
+			return self.tx.poison_t;
+		}
+		msym.used = true;
+		a.set_expr_sema_sym(e, msym cast _);
+		self.symbol_type(msym)
+	}
+
 	/// Executes `check_expr`.
 	pub fn check_expr(
 		self *mut SemaContext,
@@ -5300,12 +5349,9 @@ impl SemaContext {
 						}
 						return u.fields.data[fidx cast usize];
 					}
-					for let mut ci usize = 0; ci < self.impl_consts.len; ci += 1 {
-						let ice = self.impl_consts.data[ci];
-						if middle.types.eq(ice.target_ty, u) && std.str.eq(ice.name, mem_name) {
-							a.set_expr_sema_sym(e, ice.sym cast *opaque);
-							return self.symbol_type(ice.sym);
-						}
+					let resolved = self.resolve_member_method(e, u, mem_name, eloc);
+					if resolved != null {
+						return resolved;
 					}
 					let mut mb [160]u8;
 					let mut mp usize = 0;
@@ -5358,6 +5404,10 @@ impl SemaContext {
 				if u.kind == middle.types.TypeKind.Enum {
 					let midx = middle.types.field_index(u, mem_name);
 					if midx < 0 {
+						let resolved = self.resolve_member_method(e, u, mem_name, eloc);
+						if resolved != null {
+							return resolved;
+						}
 						front.log.report(
 							self.diag,
 							front.log.Level.Error,
