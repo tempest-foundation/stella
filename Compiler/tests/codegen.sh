@@ -2351,3 +2351,38 @@ pub fn main() u8 {
 EOF
 "$compiler" "$work_dir/param_shadows_mod_fn.sl" "--build.output=$work_dir/param_shadows_mod_fn_bin"
 "$work_dir/param_shadows_mod_fn_bin"
+
+# Structs declared in inline mod blocks are not foreign in their own file
+cat > "$work_dir/inline_mod_private_struct.sl" << 'EOF'
+pub mod iter {
+	pub struct Counter {
+		val i32,
+		limit i32
+	}
+
+	impl Counter {
+		pub fn next(self *mut Self) i32 {
+			if self.val >= self.limit {
+				return -1;
+			}
+			let out = self.val;
+			self.val += 1;
+			out
+		}
+	}
+
+	pub fn make(limit i32) Counter {
+		.{ val = 0, limit = limit }
+	}
+}
+
+pub fn main() u8 {
+	let mut c = iter.make(3);
+	if c.next() != 0 || c.next() != 1 || c.next() != 2 || c.next() != -1 {
+		return 1;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/inline_mod_private_struct.sl" "--build.output=$work_dir/inline_mod_private_struct_bin"
+"$work_dir/inline_mod_private_struct_bin"

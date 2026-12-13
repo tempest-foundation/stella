@@ -575,8 +575,11 @@ impl SemaContext {
 
 	/// Executes `register_imported_types` (register imported types).
 	pub fn register_imported_types(self *mut SemaContext, m *front.aosoa.Module) {
+		let prev_imp = self.in_imported_mod;
+		self.in_imported_mod = true;
 		let mut mp front.aosoa.ValList<[]u8> = span_to_str_list(self.aosoa, m.mod_path);
 		self.register_types_in_list(m.decls, &mp);
+		self.in_imported_mod = prev_imp;
 	}
 
 	/// Executes `finalize_decls_layouts`.
@@ -677,14 +680,20 @@ impl SemaContext {
 		self *mut SemaContext,
 		m *front.aosoa.Module
 	) {
+		let prev_imp = self.in_imported_mod;
+		self.in_imported_mod = true;
 		let mut mp front.aosoa.ValList<[]u8> = span_to_str_list(self.aosoa, m.mod_path);
 		self.register_traits_and_impls_in_list(m.decls, &mp);
+		self.in_imported_mod = prev_imp;
 	}
 
 	/// Executes `register_imported_module` (register imported module).
 	pub fn register_imported_module(self *mut SemaContext, m *front.aosoa.Module) {
+		let prev_imp = self.in_imported_mod;
+		self.in_imported_mod = true;
 		let mut mp front.aosoa.ValList<[]u8> = span_to_str_list(self.aosoa, m.mod_path);
 		self.register_decls_in_list(m.decls, &mp);
+		self.in_imported_mod = prev_imp;
 	}
 
 	/// Registers any remaining (non-`pub`) declarations in `decls` into `imported_syms`.

@@ -96,8 +96,8 @@ impl SemaContext {
 						a, mod_path, sname, front.aosoa.EMPTY_SPAN
 					);
 				}
-				ty.is_foreign = is_imported;
-				if !is_imported {
+				ty.is_foreign = self.in_imported_mod;
+				if !self.in_imported_mod {
 					validate.attrs(self.diag, a, a.struct_attrs(st), validate.AttrTarget.Struct);
 				}
 				ty.explicit_align = attr.align(a, a.struct_attrs(st));
@@ -105,7 +105,7 @@ impl SemaContext {
 					self.diag,
 					a,
 					a.struct_attrs(st),
-					!is_imported
+					!self.in_imported_mod
 				);
 				if st_disc.kind == attr.DiscardAttrKind.Require {
 					ty.no_discard = true;
@@ -151,8 +151,8 @@ impl SemaContext {
 						a, mod_path, uname, front.aosoa.EMPTY_SPAN
 					);
 				}
-				ty.is_foreign = is_imported;
-				if !is_imported {
+				ty.is_foreign = self.in_imported_mod;
+				if !self.in_imported_mod {
 					validate.attrs(self.diag, a, a.union_attrs(un), validate.AttrTarget.Union);
 				}
 				ty.explicit_align = attr.align(a, a.union_attrs(un));
@@ -160,7 +160,7 @@ impl SemaContext {
 					self.diag,
 					a,
 					a.union_attrs(un),
-					!is_imported
+					!self.in_imported_mod
 				);
 				if un_disc.kind == attr.DiscardAttrKind.Require {
 					ty.no_discard = true;
@@ -819,7 +819,7 @@ impl SemaContext {
 							let tu_chk *mut middle.types.StType = middle.types.underlying(
 								target_ty
 							);
-							if !is_imported && tu_chk.is_foreign {
+							if !self.in_imported_mod && tu_chk.is_foreign {
 								let mut tb [64]u8;
 								let tstr []u8 = middle.types.format(target_ty, &tb[0], 64);
 								if is_inh {
