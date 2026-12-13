@@ -1182,6 +1182,7 @@ impl SemaContext {
 					let itt = a.impl_target_type(imp);
 					if true {
 						let mut m front.aosoa.FnDeclId = front.aosoa.null_id.decl.FN;
+						let mut default_trait_name []u8 = "";
 						let methods = a.impl_methods(imp);
 						for let mut j usize = 0; j < (methods.len cast usize); j += 1 {
 							let cand front.aosoa.FnDeclId = .{ raw = a.span_get(methods, j) };
@@ -1208,6 +1209,7 @@ impl SemaContext {
 											&& a.fn_body(dm).is_valid()
 											&& a.fn_generic_params(dm).len == 0 {
 											m = dm;
+											default_trait_name = itn;
 											break;
 										}
 									}
@@ -1292,6 +1294,29 @@ impl SemaContext {
 							if msym == null {
 								self.generic_subst.len = prev_len;
 								return null;
+							}
+							if default_trait_name.len > 0 {
+								msym.is_pub = true;
+								let old_m []u8 = msym.mangled;
+								let mbuf ?[*]mut u8 = front.aosoa.arena_mem.try_alloc(
+									&self.aosoa.arena,
+									default_trait_name.len + 1 + old_m.len
+								) cast ?[*]mut u8;
+								if mbuf != null {
+									std.mem.copy(
+										mbuf,
+										default_trait_name.ptr,
+										default_trait_name.len
+									);
+									mbuf[default_trait_name.len] = '$' cast u8;
+									std.mem.copy(
+										(&mbuf[default_trait_name.len + 1]) cast [*]mut u8,
+										old_m.ptr,
+										old_m.len
+									);
+									msym.mangled =
+										mbuf[0..(default_trait_name.len + 1 + old_m.len)];
+								}
 							}
 							self.impl_methods.data[self.impl_methods.len - 1].generic_params =
 								eff_gparams;

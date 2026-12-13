@@ -104,7 +104,8 @@ pub fn register_impl_method(
 		} else {
 			front.aosoa.ValList<[]u8>.empty()
 		},
-		generic_params = front.aosoa.EMPTY_SPAN
+		generic_params = front.aosoa.EMPTY_SPAN,
+		in_entry_mod = !self.in_imported_mod
 	};
 	if !self.impl_methods.push(&self.aosoa.arena, entry) {
 		return null;

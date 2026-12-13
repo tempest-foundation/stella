@@ -416,8 +416,8 @@ impl SemaContext {
 		self.current_mod_path = prev_mod;
 	}
 
-	/// Registers public `Trait` and `Impl` declarations across `decls` and nested submodules.
-	pub fn register_traits_and_impls_in_list(
+	/// Registers `Trait` declarations across `decls` and nested submodules.
+	pub fn register_traits_in_list(
 		self *mut SemaContext,
 		decls front.aosoa.SpanU32,
 		mod_path ?*front.aosoa.ValList<[]u8>
@@ -439,10 +439,40 @@ impl SemaContext {
 					mod_path,
 					a.mod_name(md)
 				);
-				self.register_traits_and_impls_in_list(a.mod_body(md), &child);
-			} else if tp != 0
-				&& ((tk == front.aosoa.TopKind.Trait && a.trait_is_pub(.{ raw = tp }))
-					|| tk == front.aosoa.TopKind.Impl) {
+				self.register_traits_in_list(a.mod_body(md), &child);
+			} else if tp != 0 && tk == front.aosoa.TopKind.Trait
+				&& (!self.in_imported_mod || a.trait_is_pub(.{ raw = tp })) {
+				self.register_top_decl_in_mod(td, mod_path, true);
+			}
+		}
+		self.current_mod_path = prev_mod;
+	}
+
+	/// Registers `Impl` declarations across `decls` and nested submodules.
+	pub fn register_impls_in_list(
+		self *mut SemaContext,
+		decls front.aosoa.SpanU32,
+		mod_path ?*front.aosoa.ValList<[]u8>
+	) {
+		let a *mut front.aosoa.AoSoAContext = self.aosoa;
+		let prev_mod ?*front.aosoa.ValList<[]u8> = self.current_mod_path;
+		self.current_mod_path = mod_path;
+		for let mut i usize = 0; i < (decls.len cast usize); i += 1 {
+			let td front.aosoa.TopDeclId = .{ raw = a.span_get(decls, i) };
+			if td.is_null() {
+				continue;
+			}
+			let tk = a.top_kind(td);
+			let tp = a.top_payload(td);
+			if tk == front.aosoa.TopKind.Mod && tp != 0 {
+				let md front.aosoa.ModDeclId = .{ raw = tp };
+				let mut child front.aosoa.ValList<[]u8> = SemaContext.make_child_mod_path(
+					&a.arena,
+					mod_path,
+					a.mod_name(md)
+				);
+				self.register_impls_in_list(a.mod_body(md), &child);
+			} else if tp != 0 && tk == front.aosoa.TopKind.Impl {
 				self.register_top_decl_in_mod(td, mod_path, true);
 			}
 		}
@@ -675,15 +705,27 @@ impl SemaContext {
 		self.finalize_decls_layouts(m.decls, &mp, check_only);
 	}
 
-	/// Registers public `Trait` and `Impl` declarations in an imported module.
-	pub fn register_imported_traits_and_impls(
+	/// Registers public `Trait` declarations in an imported module.
+	pub fn register_imported_traits(
 		self *mut SemaContext,
 		m *front.aosoa.Module
 	) {
 		let prev_imp = self.in_imported_mod;
 		self.in_imported_mod = true;
 		let mut mp front.aosoa.ValList<[]u8> = span_to_str_list(self.aosoa, m.mod_path);
-		self.register_traits_and_impls_in_list(m.decls, &mp);
+		self.register_traits_in_list(m.decls, &mp);
+		self.in_imported_mod = prev_imp;
+	}
+
+	/// Registers `Impl` declarations in an imported module.
+	pub fn register_imported_impls(
+		self *mut SemaContext,
+		m *front.aosoa.Module
+	) {
+		let prev_imp = self.in_imported_mod;
+		self.in_imported_mod = true;
+		let mut mp front.aosoa.ValList<[]u8> = span_to_str_list(self.aosoa, m.mod_path);
+		self.register_impls_in_list(m.decls, &mp);
 		self.in_imported_mod = prev_imp;
 	}
 
@@ -917,12 +959,29 @@ impl SemaContext {
 					a.mod_name(md)
 				);
 				self.register_types_in_list(a.mod_body(md), &child);
-				self.register_traits_and_impls_in_list(a.mod_body(md), &child);
-				self.register_decls_in_list(a.mod_body(md), &child);
+				self.register_traits_in_list(a.mod_body(md), &child);
 			} else if tk == front.aosoa.TopKind.Struct || tk == front.aosoa.TopKind.Union
 				|| tk == front.aosoa.TopKind.Enum || tk == front.aosoa.TopKind.TypeBinding
 				|| tk == front.aosoa.TopKind.Const || tk == front.aosoa.TopKind.Trait {
 				self.register_top_decl_in_mod(td, mp_ptr, false);
+			}
+		}
+		for let mut i usize = 0; i < (m.decls.len cast usize); i += 1 {
+			let td front.aosoa.TopDeclId = .{ raw = a.span_get(m.decls, i) };
+			if td.is_null() {
+				continue;
+			}
+			let tk = a.top_kind(td);
+			let tp = a.top_payload(td);
+			if tk == front.aosoa.TopKind.Mod && tp != 0 {
+				let md front.aosoa.ModDeclId = .{ raw = tp };
+				let mut child front.aosoa.ValList<[]u8> = SemaContext.make_child_mod_path(
+					&a.arena,
+					&mp_list,
+					a.mod_name(md)
+				);
+				self.register_impls_in_list(a.mod_body(md), &child);
+				self.register_decls_in_list(a.mod_body(md), &child);
 			}
 		}
 		self.populate_type_bindings_in_list(m.decls, mp_ptr);

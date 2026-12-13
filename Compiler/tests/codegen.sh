@@ -2386,3 +2386,86 @@ pub fn main() u8 {
 EOF
 "$compiler" "$work_dir/inline_mod_private_struct.sl" "--build.output=$work_dir/inline_mod_private_struct_bin"
 "$work_dir/inline_mod_private_struct_bin"
+
+# Cross-module default trait methods (order-independent, public, and separate-TU)
+cat > "$work_dir/xmod_trait.sl" << 'EOF'
+mod xmod.tr;
+
+pub trait Acc {
+	fn add(self *mut Self, v u32);
+	fn get(self *Self) u32;
+
+	fn add_two(self *mut Self, a u32, b u32) {
+		self.add(a);
+		self.add(b);
+	}
+
+	fn add_twice(self *mut Self, v u32) {
+		self.add_two(v, v);
+	}
+}
+EOF
+cat > "$work_dir/xmod_impl.sl" << 'EOF'
+mod xmod.imp;
+import "./xmod_trait.sl";
+
+pub struct Counter {
+	pub total u32
+}
+
+impl xmod.tr.Acc for Counter {
+	pub fn add(self *mut Self, v u32) {
+		self.total += v;
+	}
+
+	pub fn get(self *Self) u32 {
+		self.total
+	}
+}
+
+pub struct Boxed<T> {
+	pub total u32,
+	pub tag T
+}
+
+impl<T> xmod.tr.Acc for Boxed<T> {
+	pub fn add(self *mut Self, v u32) {
+		self.total += v;
+	}
+
+	pub fn get(self *Self) u32 {
+		self.total
+	}
+}
+EOF
+cat > "$work_dir/xmod_main.sl" << 'EOF'
+import "./xmod_impl.sl";
+
+pub fn main() u8 {
+	let mut c xmod.imp.Counter = .{ total = 0 };
+	c.add_two(3, 4);
+	c.add_twice(5);
+	if c.get() != 17 {
+		return 1;
+	}
+	let mut b xmod.imp.Boxed<u8> = .{ total = 1, tag = 0 };
+	b.add_two(10, 20);
+	b.add_twice(2);
+	if b.get() != 35 {
+		return 2;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/xmod_main.sl" "--build.output=$work_dir/xmod_main_bin"
+"$work_dir/xmod_main_bin"
+"$compiler" "$work_dir/xmod_impl.sl" --emit.ir "--build.output=$work_dir/xmod_impl.ll"
+"$compiler" "$work_dir/xmod_main.sl" --emit.ir "--build.output=$work_dir/xmod_main.ll"
+if ! grep -Eq 'define .*@"Acc\$st\$xmod\.imp\.Counter\.add_two' "$work_dir/xmod_impl.ll"; then
+	echo "expected xmod_impl.ll to define default trait method Counter.add_two" >&2
+	exit 1
+fi
+if ! grep -Eq 'declare .*@"Acc\$st\$xmod\.imp\.Counter\.add_two' "$work_dir/xmod_main.ll"; then
+	echo "expected xmod_main.ll to declare external default trait method Counter.add_two" >&2
+	exit 1
+fi

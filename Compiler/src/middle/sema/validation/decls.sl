@@ -1193,6 +1193,7 @@ impl SemaContext {
 														mod_path
 													);
 												if msym != null {
+													msym.is_pub = true;
 													let old_m []u8 = msym.mangled;
 													let mbuf ?[*]mut u8 =
 														front.aosoa.arena_mem.try_alloc(

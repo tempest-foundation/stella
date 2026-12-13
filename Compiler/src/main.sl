@@ -1077,7 +1077,10 @@ fn compile_unit(
 					sema.populate_imported_type_bindings(&mtable.modules.data[mi].mod_unit);
 				}
 				for let mut mi usize = 1; mi < mtable.modules.len; mi += 1 {
-					sema.register_imported_traits_and_impls(&mtable.modules.data[mi].mod_unit);
+					sema.register_imported_traits(&mtable.modules.data[mi].mod_unit);
+				}
+				for let mut mi usize = 1; mi < mtable.modules.len; mi += 1 {
+					sema.register_imported_impls(&mtable.modules.data[mi].mod_unit);
 				}
 				for let mut mi usize = 1; mi < mtable.modules.len; mi += 1 {
 					sema.register_imported_module(&mtable.modules.data[mi].mod_unit);

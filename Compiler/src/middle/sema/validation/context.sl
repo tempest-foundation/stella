@@ -39,7 +39,9 @@ pub struct ImplMethodEntry {
 	/// Stores the `mod_path` field (mod path).
 	pub mod_path front.aosoa.ValList<[]u8>,
 	/// Stores the `generic_params` field (generic params).
-	pub generic_params front.aosoa.SpanU32
+	pub generic_params front.aosoa.SpanU32,
+	/// True when the owning `impl` block belongs to the entry module.
+	pub in_entry_mod bool
 }
 
 /// Represents the `GenericImplEntry` data structure.
