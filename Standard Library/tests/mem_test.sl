@@ -219,4 +219,120 @@ pub fn run(s *mut tests.harness.Suite) {
 	obytes[page_sz + 122] = 0x22;
 	s.check(obytes[0] == 0x11 && obytes[page_sz + 122] == 0x22, "mem.page: over-aligned writable");
 	pa.free(op, page_sz + 123, big_align);
+
+	// heap.Allocator: segregated bins, coalescing, front-split alignment, resize, stress.
+	let mut heap = std.mem.heap.Allocator<std.mem.page.Allocator>.init(&pa, 4096);
+	defer heap.deinit();
+
+	s.check(heap.alloc(0, 8).unwrap_err() == .InvalidArgument, "mem.heap: alloc rejects size 0");
+	s.check(heap.alloc(16, 3).unwrap_err() == .InvalidArgument, "mem.heap: alloc rejects align 3");
+	s.check(
+		heap.alloc(std.mem.MAX_USIZE, 16).unwrap_err() == .CannotAllocateMemory,
+		"mem.heap: alloc rejects overflow"
+	);
+
+	// Three-way coalescing (A, B, C) and double-free guard after prev-coalesce.
+	let ha = heap.alloc(256, 16).unwrap();
+	let hb = heap.alloc(256, 16).unwrap();
+	let hc = heap.alloc(256, 16).unwrap();
+	std.mem.set(ha cast _, 0x11, 256);
+	std.mem.set(hb cast _, 0x22, 256);
+	std.mem.set(hc cast _, 0x33, 256);
+	heap.free(ha, 256, 16);
+	heap.free(hc, 256, 16);
+	heap.free(hb, 256, 16);
+	// Double-free of prev-coalesced block must be ignored safely.
+	heap.free(hb, 256, 16);
+	s.check(!heap.resize(hb, 256, 128, 16), "mem.heap: resize rejects freed block");
+
+	// Re-allocate coalesced span at the same start address as ha.
+	let hbig = heap.alloc(768, 16).unwrap();
+	s.check((hbig cast usize) == (ha cast usize), "mem.heap: 3-way coalesce reuses span");
+	s.check(
+		!heap.resize(hbig, 100000, 256, 16),
+		"mem.heap: resize rejects old_size > payload"
+	);
+
+	// Shrink then grow in place with adjacent free space.
+	std.mem.set(hbig cast _, 0x5c, 768);
+	s.check(heap.resize(hbig, 768, 128, 16), "mem.heap: resize shrink succeeds");
+	s.check(heap.resize(hbig, 128, 512, 16), "mem.heap: resize grow in place succeeds");
+	let hb_bytes [*]u8 = hbig cast _;
+	s.check(hb_bytes[0] == 0x5c && hb_bytes[127] == 0x5c, "mem.heap: resize preserves prefix");
+
+	// Over-aligned allocations inside existing chunk (front-split) and across growth.
+	let h_pad = heap.alloc(16, 16).unwrap();
+	let h_a64 = heap.alloc(96, 64).unwrap();
+	let h_a256 = heap.alloc(128, 256).unwrap();
+	let h_a4k = heap.alloc(200, 4096).unwrap();
+	s.check(((h_a64 cast usize) & 63) == 0, "mem.heap: align 64 satisfied");
+	s.check(((h_a256 cast usize) & 255) == 0, "mem.heap: align 256 satisfied");
+	s.check(((h_a4k cast usize) & 4095) == 0, "mem.heap: align 4096 satisfied");
+	if (((h_pad cast usize) & 4095) != 0) {
+		s.check(
+			!heap.resize(h_pad, 16, 32, 4096),
+			"mem.heap: resize rejects stricter align than ptr"
+		);
+	}
+	heap.free(h_a4k, 200, 4096);
+	heap.free(h_a256, 128, 256);
+	heap.free(h_a64, 96, 64);
+	heap.free(h_pad, 16, 16);
+	heap.free(hbig, 512, 16);
+
+	// Stress test across small exact bins, power-of-two bins, oversized chunks, and realloc.
+	let mut ptrs [64]?*mut u8;
+	let mut sizes [64]usize;
+	for let mut i usize = 0; i < 64; i += 1 {
+		let sz = if i < 16 {
+			(i + 1) * 16
+		} else if i < 48 {
+			((i - 15) * 137) + 13
+		} else {
+			(i - 47) * 1024
+		};
+		let al usize = if (i & 7) == 0 { 64 } else { 16 };
+		let p = heap.alloc(sz, al).unwrap();
+		std.mem.set(p cast _, ((i * 31 + 7) & 0xff) cast u8, sz);
+		ptrs[i] = p;
+		sizes[i] = sz;
+	}
+	// Free odd slots, reallocate them with larger sizes, verify even slots untouched.
+	for let mut i usize = 1; i < 64; i += 2 {
+		let p = ptrs[i];
+		if p != null {
+			let al usize = if (i & 7) == 0 { 64 } else { 16 };
+			heap.free(p, sizes[i], al);
+			ptrs[i] = null;
+		}
+	}
+	let mut stress_ok = true;
+	for let mut i usize = 0; i < 64; i += 2 {
+		let p = ptrs[i];
+		if p == null {
+			stress_ok = false;
+			break;
+		}
+		let expected = ((i * 31 + 7) & 0xff) cast u8;
+		let bytes [*]u8 = p cast _;
+		if bytes[0] != expected || bytes[sizes[i] - 1] != expected {
+			stress_ok = false;
+		}
+	}
+	s.check(stress_ok, "mem.heap: stress alloc/free preserves live payloads");
+	for let mut i usize = 0; i < 64; i += 2 {
+		let p = ptrs[i];
+		if p != null {
+			let al usize = if (i & 7) == 0 { 64 } else { 16 };
+			let new_sz = sizes[i] + 97;
+			let moved = std.mem.realloc(&heap, p, sizes[i], new_sz, al).unwrap();
+			let expected = ((i * 31 + 7) & 0xff) cast u8;
+			let bytes [*]u8 = moved cast _;
+			if bytes[0] != expected || bytes[sizes[i] - 1] != expected {
+				stress_ok = false;
+			}
+			heap.free(moved, new_sz, al);
+		}
+	}
+	s.check(stress_ok, "mem.heap: stress realloc preserves payloads across moves");
 }
