@@ -592,6 +592,7 @@ pub mod emit {
 			bind.llvm.core.set.tls.enable(&gv, true);
 			bind.llvm.core.set.tls.mode(&gv, bind.llvm.ThreadLocalMode.InitialExec);
 		}
+		back.codegen.expressions.apply_type_align(cg, &gv, st_ty, ll_ty);
 		if !is_export && !is_extern {
 			if !cg.separate_tu || !is_pub {
 				bind.llvm.core.set.linkage(&gv, bind.llvm.Linkage.Internal);
@@ -684,11 +685,12 @@ pub mod emit {
 					&cg.sema.aosoa.arena,
 					pname
 				);
-				let alloca_ptr bind.llvm.core.Value = bind.llvm.ir.alloca(
+				let mut alloca_ptr bind.llvm.core.Value = bind.llvm.ir.alloca(
 					&cg.lc.builder,
 					pll,
 					cname cast [*]u8
 				);
+				back.codegen.expressions.apply_type_align(cg, &alloca_ptr, pst, pll);
 				let param_val = back.codegen.expressions.val_conv.function_param(
 					cg,
 					i cast u32,

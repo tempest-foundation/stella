@@ -180,11 +180,17 @@ pub mod lvalue {
 							&cg.lc.td,
 							base_st
 						);
+						let phys = back.codegen.types.struct_phys_index(
+							&cg.lc.ctx,
+							&cg.lc.td,
+							base_st,
+							fidx cast usize
+						);
 						return bind.llvm.ir.struct_gep(
 							&cg.lc.builder,
 							ll_st,
 							base_ptr,
-							fidx cast u32,
+							phys,
 							c"fld"
 						);
 					}

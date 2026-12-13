@@ -140,6 +140,7 @@ pub mod declare {
 							bind.llvm.ThreadLocalMode.InitialExec
 						);
 					}
+					back.codegen.expressions.apply_type_align(cg, &gv, st_ty, ll_ty);
 					if !is_pub && !is_extern {
 						bind.llvm.core.set.linkage(&gv, bind.llvm.Linkage.Internal);
 					} else if is_const && is_export && !is_extern {
@@ -290,6 +291,7 @@ pub mod declare {
 							bind.llvm.ThreadLocalMode.InitialExec
 						);
 					}
+					back.codegen.expressions.apply_type_align(cg, &gv, st_ty, ll_ty);
 					if !is_pub && !is_extern {
 						bind.llvm.core.set.linkage(&gv, bind.llvm.Linkage.Internal);
 					} else if is_const && is_export && !is_extern {

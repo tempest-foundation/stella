@@ -2174,3 +2174,121 @@ pub fn main() u8 {
 EOF
 "$compiler" "$work_dir/const_eval_signedness.sl" "--build.output=$work_dir/const_eval_signedness_bin"
 "$work_dir/const_eval_signedness_bin"
+
+# $mem.align(N) enforces LLVM layout padding, global/TLS/alloca alignment, and @of.* consistency
+cat > "$work_dir/mem_align.sl" << 'EOF'
+$mem.repr(c)
+$mem.align(64)
+struct Aligned64 {
+	pub a u64,
+	pub b u64
+}
+
+struct Outer {
+	pub tag u8,
+	pub inner Aligned64
+}
+
+$mem.repr(c)
+struct OuterC {
+	pub tag u8,
+	pub inner Aligned64
+}
+
+$mem.align(32)
+union AlignedUnion {
+	pub a u32,
+	pub b u64
+}
+
+let mut g_a64 Aligned64 = .{ a = 11, b = 22 };
+let mut g_outer Outer = .{ tag = 7, inner = .{ a = 33, b = 44 } };
+let mut g_outer_c OuterC = .{ tag = 5, inner = .{ a = 123, b = 456 } };
+let mut g_arr [2]Aligned64;
+let thread_local mut g_tl Aligned64 = .{ a = 55, b = 66 };
+
+fn make_outer() Outer {
+	.{ tag = 9, inner = .{ a = 77, b = 88 } }
+}
+
+fn make_outer_c() OuterC {
+	.{ tag = 6, inner = .{ a = 234, b = 567 } }
+}
+
+fn check_param(x Aligned64) bool {
+	((((&x) cast usize) & 63) == 0) && x.a == 11 && x.b == 22
+}
+
+pub fn main() u8 {
+	if @of.size(Aligned64) != 64 || @of.align(Aligned64) != 64 {
+		return 1;
+	}
+	if @of.size(Outer) != 128 || @of.align(Outer) != 64 || @of.offset(Outer, .inner) != 0 {
+		return 2;
+	}
+	if @of.size(OuterC) != 128 || @of.align(OuterC) != 64 || @of.offset(OuterC, .inner) != 64 {
+		return 16;
+	}
+	if @of.size([2]Aligned64) != 128 || @of.align([2]Aligned64) != 64 {
+		return 3;
+	}
+	if @of.size(AlignedUnion) != 32 || @of.align(AlignedUnion) != 32 {
+		return 4;
+	}
+	if @of.size((u8, Aligned64)) != 128 || @of.align((u8, Aligned64)) != 64 {
+		return 5;
+	}
+	if (((&g_a64) cast usize) & 63) != 0 || g_a64.a != 11 || g_a64.b != 22 {
+		return 6;
+	}
+	if (((&g_outer) cast usize) & 63) != 0 || (((&g_outer.inner) cast usize) & 63) != 0 {
+		return 7;
+	}
+	if g_outer.tag != 7 || g_outer.inner.a != 33 || g_outer.inner.b != 44 {
+		return 8;
+	}
+	if (((&g_outer_c) cast usize) & 63) != 0 || (((&g_outer_c.inner) cast usize) & 63) != 0 {
+		return 17;
+	}
+	if g_outer_c.tag != 5 || g_outer_c.inner.a != 123 || g_outer_c.inner.b != 456 {
+		return 18;
+	}
+	if (((&g_arr[0]) cast usize) & 63) != 0 || (((&g_arr[1]) cast usize) & 63) != 0 {
+		return 9;
+	}
+	if ((&g_arr[1]) cast usize) - ((&g_arr[0]) cast usize) != 64 {
+		return 10;
+	}
+	let mut local_a Aligned64 = .{ a = 1, b = 2 };
+	let mut local_o Outer = make_outer();
+	let mut local_oc OuterC = make_outer_c();
+	let mut local_u AlignedUnion = .{ b = 99 };
+	if (((&local_a) cast usize) & 63) != 0 || (((&local_o.inner) cast usize) & 63) != 0 {
+		return 11;
+	}
+	if local_o.tag != 9 || local_o.inner.a != 77 || local_o.inner.b != 88 {
+		return 12;
+	}
+	if (((&local_oc.inner) cast usize) & 63) != 0 || local_oc.tag != 6
+		|| local_oc.inner.a != 234 || local_oc.inner.b != 567 {
+		return 19;
+	}
+	if make_outer().inner.b != 88 || make_outer_c().inner.b != 567 {
+		return 13;
+	}
+	if (((&local_u) cast usize) & 31) != 0 {
+		return 14;
+	}
+	if !check_param(g_a64) {
+		return 15;
+	}
+	let _ = &g_tl;
+	0
+}
+EOF
+"$compiler" "$work_dir/mem_align.sl" --emit.ir "--build.output=$work_dir/mem_align.ll"
+grep -Eq 'g_a64.*align 64' "$work_dir/mem_align.ll"
+grep -Eq 'g_tl.*thread_local.*align 64' "$work_dir/mem_align.ll"
+grep -Eq 'alloca .*align 64' "$work_dir/mem_align.ll"
+"$compiler" "$work_dir/mem_align.sl" "--build.output=$work_dir/mem_align_bin"
+"$work_dir/mem_align_bin"

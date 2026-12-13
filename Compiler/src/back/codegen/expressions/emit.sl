@@ -591,7 +591,7 @@ pub mod emit {
 					ty
 				);
 				let val = expr(cg, lhs, ty);
-				let slot = alloca_in_entry(cg, ll_ty, c"rval_tmp");
+				let slot = alloca_in_entry(cg, ll_ty, c"rval_tmp", ty);
 				let _ = bind.llvm.ir.store(&cg.lc.builder, val, slot);
 				return slot;
 			}
@@ -1342,7 +1342,7 @@ pub mod emit {
 									eu
 								);
 								let tmp_ptr bind.llvm.core.Value =
-									alloca_in_entry(cg, ll_ty, c"evtmp");
+									alloca_in_entry(cg, ll_ty, c"evtmp", eu);
 								let _ = bind.llvm.ir.store(
 									&cg.lc.builder,
 									bind.llvm.core.constant.null_value(ll_ty),
@@ -1473,7 +1473,7 @@ pub mod emit {
 								recv_ty
 							);
 							let tmp_s bind.llvm.core.Value =
-								alloca_in_entry(cg, recv_ll, c"selftmp");
+								alloca_in_entry(cg, recv_ll, c"selftmp", recv_ty);
 							let rv = expr(cg, rcv_expr, recv_ty);
 							if !is_empty_ll.val(rv) {
 								let _ = bind.llvm.ir.store(&cg.lc.builder, rv, tmp_s);
@@ -2258,10 +2258,16 @@ pub mod emit {
 					if fidx >= 0 {
 						let agg = expr(cg, lhs, lhs_ty);
 						if !is_empty_ll.val(agg) {
+							let phys = back.codegen.types.struct_phys_index(
+								&cg.lc.ctx,
+								&cg.lc.td,
+								lu,
+								fidx cast usize
+							);
 							return bind.llvm.ir.extract_value(
 								&cg.lc.builder,
 								agg,
-								fidx cast u32,
+								phys,
 								c"rfld"
 							);
 						}
@@ -2385,7 +2391,7 @@ pub mod emit {
 						a.str(.{ raw = a.span_get(fnames, 0) })
 					);
 					if fidx >= 0 {
-						let utmp bind.llvm.core.Value = alloca_in_entry(cg, ll_ty, c"utmp");
+						let utmp bind.llvm.core.Value = alloca_in_entry(cg, ll_ty, c"utmp", u);
 						let _ = bind.llvm.ir.store(&cg.lc.builder, agg, utmp);
 						let fty *mut middle.types.StType = u.fields.data[fidx cast usize];
 						let fval bind.llvm.core.Value = expr(
@@ -2410,11 +2416,17 @@ pub mod emit {
 								.{ raw = a.span_get(args, i) },
 								fty
 							);
+							let phys = back.codegen.types.struct_phys_index(
+								&cg.lc.ctx,
+								&cg.lc.td,
+								u,
+								fidx cast usize
+							);
 							agg = bind.llvm.ir.insert.value(
 								&cg.lc.builder,
 								agg,
 								fval,
-								fidx cast u32,
+								phys,
 								c"stinit"
 							);
 						}
@@ -2444,7 +2456,7 @@ pub mod emit {
 							eu.enum_values.data[vidx cast usize],
 							false
 						);
-						let slot bind.llvm.core.Value = alloca_in_entry(cg, ll_ty, c"evtmp");
+						let slot bind.llvm.core.Value = alloca_in_entry(cg, ll_ty, c"evtmp", eu);
 						let _ = bind.llvm.ir.store(
 							&cg.lc.builder,
 							bind.llvm.core.constant.null_value(ll_ty),
@@ -2535,7 +2547,7 @@ pub mod emit {
 				let res_slot bind.llvm.core.Value = if is_void {
 					empty_ll.val()
 				} else {
-					alloca_in_entry(cg, ll_ty, c"blk.tmp")
+					alloca_in_entry(cg, ll_ty, c"blk.tmp", ty)
 				};
 				let end_bb *opaque = bind.llvm.core.basic_block.append(
 					&cg.lc.ctx,
@@ -3330,10 +3342,16 @@ pub mod emit {
 							&cg.lc.td,
 							op_u
 						);
+						let phys = back.codegen.types.struct_phys_index(
+							&cg.lc.ctx,
+							&cg.lc.td,
+							op_u,
+							fidx cast usize
+						);
 						res_val = bind.llvm.target.data.offset_of_element(
 							&cg.lc.td,
 							ll_ty,
-							fidx cast u32
+							phys
 						);
 					}
 				}
@@ -3364,10 +3382,11 @@ pub mod emit {
 					if ek == front.aosoa.ExprKind.Sizeof {
 						res_val = bind.llvm.target.data.abi.size(&cg.lc.td, ll_ty);
 					} else if ek == front.aosoa.ExprKind.Alignof {
-						res_val = bind.llvm.target.data.abi.alignment(&cg.lc.td, ll_ty) cast u64;
-						if (op_u.explicit_align cast u64) > res_val {
-							res_val = op_u.explicit_align cast u64;
-						}
+						res_val = back.codegen.types.effective_align(
+							&cg.lc.ctx,
+							&cg.lc.td,
+							op_u
+						) cast u64;
 					} else if op_u.kind == middle.types.TypeKind.UInt
 						|| op_u.kind == middle.types.TypeKind.SInt
 						|| op_u.kind == middle.types.TypeKind.Float {

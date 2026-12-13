@@ -319,11 +319,12 @@ pub fn emit_module(cg *mut back.codegen.expressions.CodegenState, m *front.aosoa
 							&cg.sema.aosoa.arena,
 							pname
 						);
-						let alloca_ptr bind.llvm.core.Value = bind.llvm.ir.alloca(
+						let mut alloca_ptr bind.llvm.core.Value = bind.llvm.ir.alloca(
 							&cg.lc.builder,
 							pll,
 							cname cast [*]u8
 						);
+						back.codegen.expressions.apply_type_align(cg, &alloca_ptr, pst, pll);
 						let param_val = back.codegen.expressions.val_conv.function_param(
 							cg,
 							pi cast u32,
@@ -429,7 +430,8 @@ pub fn emit_module(cg *mut back.codegen.expressions.CodegenState, m *front.aosoa
 							back.codegen.expressions.alloca_in_entry(
 								cg,
 								pll,
-								cname cast [*]u8
+								cname cast [*]u8,
+								pst
 							);
 						let param_val = back.codegen.expressions.val_conv.function_param(
 							cg,

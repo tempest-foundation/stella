@@ -245,7 +245,12 @@ pub mod emit {
 				&cg.lc.td,
 				cg.current_fn_ret
 			);
-			fn_res_slot = back.codegen.expressions.alloca_in_entry(cg, ret_ll, c"fn.ret");
+			fn_res_slot = back.codegen.expressions.alloca_in_entry(
+				cg,
+				ret_ll,
+				c"fn.ret",
+				cg.current_fn_ret
+			);
 			fn_ret_bb = bind.llvm.core.basic_block.append(
 				&cg.lc.ctx,
 				cg.current_fn,
@@ -338,7 +343,8 @@ pub mod emit {
 				let ptr bind.llvm.core.Value = back.codegen.expressions.alloca_in_entry(
 					cg,
 					ll_ty,
-					cname cast [*]u8
+					cname cast [*]u8,
+					ty
 				);
 				back.codegen.expressions.emit_lifetime(cg, false, ptr);
 				let _ = bind.llvm.ir.store(&cg.lc.builder, val, ptr);
@@ -526,6 +532,7 @@ pub mod emit {
 							bind.llvm.core.set.tls.enable(&gv, true);
 							bind.llvm.core.set.tls.mode(&gv, .InitialExec);
 						}
+						back.codegen.expressions.apply_type_align(cg, &gv, st_ty, ll_ty);
 						let slot back.codegen.expressions.LocalSlot = .{
 							name = vname,
 							ptr = gv,
@@ -540,7 +547,8 @@ pub mod emit {
 					let ptr bind.llvm.core.Value = back.codegen.expressions.alloca_in_entry(
 						cg,
 						ll_ty,
-						cname cast [*]u8
+						cname cast [*]u8,
+						st_ty
 					);
 					back.codegen.expressions.emit_lifetime(cg, false, ptr);
 					if vinit.is_valid() {
@@ -752,7 +760,12 @@ pub mod emit {
 					if scr_is_ptr {
 						scr_ptr = scr_val;
 					} else {
-						scr_ptr = back.codegen.expressions.alloca_in_entry(cg, scr_ll_ty, c"mscr");
+						scr_ptr = back.codegen.expressions.alloca_in_entry(
+							cg,
+							scr_ll_ty,
+							c"mscr",
+							enum_u
+						);
 						let _ = bind.llvm.ir.store(&cg.lc.builder, scr_val, scr_ptr);
 					}
 					scr_tag = back.codegen.expressions.emit.tagged_enum_tag(
@@ -1021,8 +1034,12 @@ pub mod emit {
 										bname
 									);
 									let slot_ptr bind.llvm.core.Value =
-										back.codegen.expressions.alloca_in_entry(cg, bind_ll,
-										cname cast [*]u8);
+										back.codegen.expressions.alloca_in_entry(
+											cg,
+											bind_ll,
+											cname cast [*]u8,
+											bind_ty
+										);
 									back.codegen.expressions.emit_lifetime(cg, false, slot_ptr);
 									if scr_is_ptr {
 										let _ = bind.llvm.ir.store(&cg.lc.builder, fptr, slot_ptr);

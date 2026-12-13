@@ -130,7 +130,9 @@ pub struct StType {
 	/// Const generic parameter ID (`GenericParamId.raw`) for `TypeKind.Array`, or `0`.
 	pub array_len_param u32,
 	/// Stores the `ll_ty` field (ll ty).
-	pub ll_ty ?*opaque
+	pub ll_ty ?*opaque,
+	/// True when the lowered LLVM struct inserted pre-field padding elements.
+	pub has_pad_fields bool
 }
 
 impl StType {
@@ -465,7 +467,8 @@ fn alloc(
 		generic_args = front.aosoa.PtrList<StType>.empty(),
 		generic_param_id = 0,
 		array_len_param = 0,
-		ll_ty = null
+		ll_ty = null,
+		has_pad_fields = false
 	};
 	let _ = pool.push(arena, t);
 	t
@@ -1323,6 +1326,11 @@ pub mod layout {
 					if fsz > max_sz {
 						max_sz = fsz;
 					}
+				}
+				let ualign = align(u, ptr_bytes);
+				let tail = max_sz % ualign;
+				if tail != 0 {
+					max_sz += ualign - tail;
 				}
 				return max_sz;
 			}

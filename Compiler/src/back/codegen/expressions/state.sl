@@ -250,11 +250,26 @@ pub fn block_has_terminator(cg *CodegenState) bool {
 	bb == null || bind.llvm.core.block_terminator(bb) != null
 }
 
+/// Applies explicit LLVM alignment to a global or alloca when `st_ty` requires stricter alignment.
+pub fn apply_type_align(
+	cg *mut CodegenState,
+	val *mut bind.llvm.core.Value,
+	st_ty *mut middle.types.StType,
+	ll_ty bind.llvm.core.Type
+) {
+	let req = back.codegen.types.effective_align(&cg.lc.ctx, &cg.lc.td, st_ty);
+	let nat = bind.llvm.target.data.abi.alignment(&cg.lc.td, ll_ty);
+	if req > nat {
+		bind.llvm.core.set.alignment(val, req);
+	}
+}
+
 /// Executes `alloca_in_entry` (alloca in entry).
 pub fn alloca_in_entry(
 	cg *mut CodegenState,
 	ty bind.llvm.core.Type,
-	name [*]u8
+	name [*]u8,
+	st_ty ?*mut middle.types.StType = null
 ) bind.llvm.core.Value {
 	let entry_bb *opaque = bind.llvm.core.basic_block.entry(cg.current_fn);
 	let first_inst ?*opaque = bind.llvm.core.first.instruction(entry_bb);
@@ -263,7 +278,11 @@ pub fn alloca_in_entry(
 	} else {
 		bind.llvm.ir.position.at_end(&cg.alloca_builder, entry_bb);
 	}
-	bind.llvm.ir.alloca(&cg.alloca_builder, ty, name)
+	let mut slot = bind.llvm.ir.alloca(&cg.alloca_builder, ty, name);
+	if st_ty != null {
+		apply_type_align(cg, &slot, st_ty, ty);
+	}
+	slot
 }
 
 /// Codegen symbol lookup helpers.

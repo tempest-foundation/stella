@@ -91,6 +91,125 @@ pub fn tagged_enum_payload_struct(
 	res
 }
 
+/// Rounds `val` up to a multiple of `align`.
+fn align_up_u64(val u64, align u64) u64 {
+	if align <= 1 {
+		return val;
+	}
+	let rem = val % align;
+	if rem == 0 { val } else { val + (align - rem) }
+}
+
+/// Computes the target ABI alignment of `st` in bytes, honoring `$mem.align`.
+pub fn effective_align(
+	ctx *mut bind.llvm.core.Context,
+	td *bind.llvm.target.TargetData,
+	st ?*mut middle.types.StType
+) u32 {
+	if st == null {
+		return 1;
+	}
+	let u = middle.types.underlying(st);
+	let mut al u32 = 1;
+	match u.kind {
+		.Struct => {
+			if !u.is_packed {
+				for let mut i usize = 0; i < u.fields.len; i += 1 {
+					let fa = effective_align(ctx, td, u.fields.data[i]);
+					if fa > al {
+						al = fa;
+					}
+				}
+			}
+		}
+		.Union => {
+			for let mut i usize = 0; i < u.fields.len; i += 1 {
+				let fa = effective_align(ctx, td, u.fields.data[i]);
+				if fa > al {
+					al = fa;
+				}
+			}
+		}
+		.Array => {
+			al = effective_align(ctx, td, u.base_type());
+		}
+		.Tuple => {
+			for let mut i usize = 0; i < u.fields.len; i += 1 {
+				let fa = effective_align(ctx, td, u.fields.data[i]);
+				if fa > al {
+					al = fa;
+				}
+			}
+		}
+		.Enum => {
+			let ll_ty = to_llvm.type_of(ctx, td, u);
+			al = bind.llvm.target.data.abi.alignment(td, ll_ty);
+			for let mut i usize = 0; i < u.enum_variants.len; i += 1 {
+				let v = &u.enum_variants.data[i];
+				for let mut fi usize = 0; fi < v.field_types.len; fi += 1 {
+					let fa = effective_align(ctx, td, v.field_types.data[fi]);
+					if fa > al {
+						al = fa;
+					}
+				}
+			}
+		}
+		_ => {
+			if !middle.types.is_ty.unit(u) {
+				let ll_ty = to_llvm.type_of(ctx, td, u);
+				al = bind.llvm.target.data.abi.alignment(td, ll_ty);
+			}
+		}
+	}
+	if (u.explicit_align cast u32) > al {
+		al = u.explicit_align cast u32;
+	}
+	if al == 0 { 1 } else { al }
+}
+
+/// Maps a logical struct field index to its physical LLVM struct element index.
+pub fn struct_phys_index(
+	ctx *mut bind.llvm.core.Context,
+	td *bind.llvm.target.TargetData,
+	u *mut middle.types.StType,
+	log_idx usize
+) u32 {
+	let _ = to_llvm.type_of(ctx, td, u);
+	if !u.has_pad_fields {
+		return log_idx cast u32;
+	}
+	let mut phys u32 = 0;
+	let mut off u64 = 0;
+	for let mut i usize = 0; i <= log_idx && i < u.fields.len; i += 1 {
+		let f_st = u.fields.data[i];
+		let f_ll = to_llvm.type_of(ctx, td, f_st);
+		let f_ll_al u64 = if u.is_packed {
+			1
+		} else {
+			bind.llvm.target.data.abi.alignment(td, f_ll) cast u64
+		};
+		let f_req_al u64 = if u.is_packed {
+			1
+		} else {
+			effective_align(ctx, td, f_st) cast u64
+		};
+		let llvm_off = align_up_u64(off, f_ll_al);
+		let target_off = align_up_u64(off, f_req_al);
+		if target_off > llvm_off {
+			phys += 1;
+			off = target_off;
+		} else {
+			off = llvm_off;
+		}
+		if i == log_idx {
+			return phys;
+		}
+		phys += 1;
+		off += bind.llvm.target.data.abi.size(td, f_ll);
+	}
+	phys
+}
+
 /// LLVM type lowering helpers.
 pub mod to_llvm {
 	/// Executes `type_of` (to llvm type).
@@ -229,19 +348,46 @@ pub mod to_llvm {
 					return res;
 				}
 				let count = u.tuple_phys_to_log.len;
-				let mut stack_elems [64]*opaque;
-				let elems [*]mut *opaque = type_elems.alloc(count, &stack_elems[0], 64);
+				let max_elems = count + 1;
+				let mut stack_elems [65]*opaque;
+				let elems [*]mut *opaque = type_elems.alloc(max_elems, &stack_elems[0], 65);
+				let mut off u64 = 0;
+				let mut max_ll_al u64 = 1;
+				let mut tup_al u64 = 1;
 				for let mut p usize = 0; p < count; p += 1 {
 					let li = u.tuple_phys_to_log.data[p] cast usize;
-					elems[p] = type_of(ctx, td, u.fields.data[li]).handle;
+					let f_st = u.fields.data[li];
+					let f_ll = type_of(ctx, td, f_st);
+					let f_ll_al = bind.llvm.target.data.abi.alignment(td, f_ll) cast u64;
+					let f_req_al = effective_align(ctx, td, f_st) cast u64;
+					if f_ll_al > max_ll_al {
+						max_ll_al = f_ll_al;
+					}
+					if f_req_al > tup_al {
+						tup_al = f_req_al;
+					}
+					off = align_up_u64(off, f_ll_al);
+					elems[p] = f_ll.handle;
+					off += bind.llvm.target.data.abi.size(td, f_ll);
+				}
+				let mut out_len = count;
+				let llvm_end = align_up_u64(off, max_ll_al);
+				let target_end = align_up_u64(off, tup_al);
+				if target_end > llvm_end {
+					let pad_ty = bind.llvm.core.type.array(
+						bind.llvm.core.type.int8(ctx),
+						target_end - off
+					);
+					elems[out_len] = pad_ty.handle;
+					out_len += 1;
 				}
 				let res bind.llvm.core.Type = bind.llvm.core.type.st.make(
 					ctx,
 					elems cast *mut *opaque,
-					count cast u32,
+					out_len cast u32,
 					false
 				);
-				type_elems.free(elems, count, &stack_elems[0], 64);
+				type_elems.free(elems, max_elems, &stack_elems[0], 65);
 				u.ll_ty = res.handle;
 				return res;
 			}
@@ -250,18 +396,69 @@ pub mod to_llvm {
 					return bind.llvm.core.type.st.make(ctx, null, 0, u.is_packed);
 				}
 				let count = u.fields.len;
-				let mut stack_elems [64]*opaque;
-				let elems [*]mut *opaque = type_elems.alloc(count, &stack_elems[0], 64);
+				let max_elems = count * 2 + 1;
+				let mut stack_elems [129]*opaque;
+				let elems [*]mut *opaque = type_elems.alloc(max_elems, &stack_elems[0], 129);
+				let mut out_len usize = 0;
+				let mut off u64 = 0;
+				let mut max_ll_al u64 = 1;
+				let mut struct_al u64 = if u.explicit_align > 1 { u.explicit_align } else { 1 };
+				let mut inserted_pre_pad = false;
 				for let mut i usize = 0; i < count; i += 1 {
-					elems[i] = type_of(ctx, td, u.fields.data[i]).handle;
+					let f_st = u.fields.data[i];
+					let f_ll = type_of(ctx, td, f_st);
+					let f_ll_al u64 = if u.is_packed {
+						1
+					} else {
+						bind.llvm.target.data.abi.alignment(td, f_ll) cast u64
+					};
+					let f_req_al u64 = if u.is_packed {
+						1
+					} else {
+						effective_align(ctx, td, f_st) cast u64
+					};
+					if f_ll_al > max_ll_al {
+						max_ll_al = f_ll_al;
+					}
+					if f_req_al > struct_al {
+						struct_al = f_req_al;
+					}
+					let llvm_off = align_up_u64(off, f_ll_al);
+					let target_off = align_up_u64(off, f_req_al);
+					if target_off > llvm_off {
+						let pad_ty = bind.llvm.core.type.array(
+							bind.llvm.core.type.int8(ctx),
+							target_off - off
+						);
+						elems[out_len] = pad_ty.handle;
+						out_len += 1;
+						off = target_off;
+						inserted_pre_pad = true;
+					} else {
+						off = llvm_off;
+					}
+					elems[out_len] = f_ll.handle;
+					out_len += 1;
+					off += bind.llvm.target.data.abi.size(td, f_ll);
 				}
+				let llvm_end = align_up_u64(off, max_ll_al);
+				let target_end = align_up_u64(off, struct_al);
+				if target_end > llvm_end {
+					let pad_ty = bind.llvm.core.type.array(
+						bind.llvm.core.type.int8(ctx),
+						target_end - off
+					);
+					elems[out_len] = pad_ty.handle;
+					out_len += 1;
+				}
+				u.has_pad_fields = inserted_pre_pad;
 				let res bind.llvm.core.Type = bind.llvm.core.type.st.make(
 					ctx,
 					elems cast *mut *opaque,
-					count cast u32,
+					out_len cast u32,
 					u.is_packed
 				);
-				type_elems.free(elems, count, &stack_elems[0], 64);
+				type_elems.free(elems, max_elems, &stack_elems[0], 129);
 				u.ll_ty = res.handle;
 				return res;
 			}
@@ -377,7 +574,7 @@ mod sysv {
 	) bool {
 		let u = middle.types.underlying(st);
 		let ll_ty = to_llvm.type_of(ctx, td, u);
-		let align = bind.llvm.target.data.abi.alignment(td, ll_ty) cast u64;
+		let align = effective_align(ctx, td, u) cast u64;
 		if off % align != 0 {
 			return true;
 		}
@@ -385,7 +582,8 @@ mod sysv {
 			.Struct | .Union => {
 				for let mut i usize = 0; i < u.fields.len; i += 1 {
 					let field_off = if u.kind == .Struct {
-						bind.llvm.target.data.offset_of_element(td, ll_ty, i cast u32)
+						let phys = struct_phys_index(ctx, td, u, i);
+						bind.llvm.target.data.offset_of_element(td, ll_ty, phys)
 					} else {
 						0
 					};
@@ -440,7 +638,8 @@ mod sysv {
 			}
 			.Struct => {
 				for let mut i usize = 0; i < u.fields.len; i += 1 {
-					let field_off = bind.llvm.target.data.offset_of_element(td, ll_ty, i cast u32);
+					let phys = struct_phys_index(ctx, td, u, i);
+					let field_off = bind.llvm.target.data.offset_of_element(td, ll_ty, phys);
 					let (ci, cf) = check_float_only(
 						ctx,
 						td,
