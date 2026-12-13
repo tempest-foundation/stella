@@ -575,11 +575,21 @@ mod ct {
 								return expr(sema, gi, &sub_env, sym.ty, depth + 1);
 							}
 						}
-						if sym.kind == middle.symbol.SymKind.Const && sym.local_var.is_valid() {
+						if sym.kind == .Const && sym.local_var.is_valid() {
 							let vi = a.var_init(sym.local_var);
 							if vi.is_valid() {
 								return expr(sema, vi, env, sym.ty, depth + 1);
 							}
+						}
+						if sym.kind == .Fn
+							&& (!sym.fn_decl.is_valid()
+							|| (!a.fn_flag(sym.fn_decl, front.aosoa.decl_flag.fn_decl.CONST)
+							&& !a.fn_flag(sym.fn_decl, front.aosoa.decl_flag.fn_decl.MACRO))) {
+							let mut r = invalid();
+							r.kind = .GlobalAddr;
+							r.sym = sym;
+							r.st_ty = sym.ty;
+							return r;
 						}
 					}
 					return invalid();
@@ -774,11 +784,21 @@ mod ct {
 								return expr(sema, gi, &sub_env, sym.ty, depth + 1);
 							}
 						}
-						if sym.kind == middle.symbol.SymKind.Const && sym.local_var.is_valid() {
+						if sym.kind == .Const && sym.local_var.is_valid() {
 							let vi = a.var_init(sym.local_var);
 							if vi.is_valid() {
 								return expr(sema, vi, env, sym.ty, depth + 1);
 							}
+						}
+						if sym.kind == .Fn
+							&& (!sym.fn_decl.is_valid()
+							|| (!a.fn_flag(sym.fn_decl, front.aosoa.decl_flag.fn_decl.CONST)
+							&& !a.fn_flag(sym.fn_decl, front.aosoa.decl_flag.fn_decl.MACRO))) {
+							let mut r = invalid();
+							r.kind = .GlobalAddr;
+							r.sym = sym;
+							r.st_ty = sym.ty;
+							return r;
 						}
 					}
 					let bv CtVal = expr(sema, lhs, env, null, depth + 1);

@@ -874,24 +874,24 @@ impl SemaContext {
 					let is_m = a.var_flag(vid, front.aosoa.attr_flag.var.MUTABLE);
 					let is_st = a.var_flag(vid, front.aosoa.attr_flag.var.STATIC);
 					let is_tl = a.var_flag(vid, front.aosoa.attr_flag.var.THREAD_LOCAL);
-					if self.in_pure_fn && is_st {
+					if self.in_pure_fn && (is_st || is_tl) {
 						front.log.report(
 							self.diag,
-							front.log.Level.Error,
+							.Error,
 							vloc,
 							"static variables are not allowed in $fn.pure functions",
-							front.log.DiagCode.InvalidAttribute
+							.InvalidAttribute
 						);
 					}
 					let pat = a.var_pattern(vid);
 					if pat.is_valid() {
-						if is_c {
+						if is_c || is_st || is_tl {
 							front.log.report(
 								self.diag,
-								front.log.Level.Error,
+								.Error,
 								vloc,
-								"const tuple destructuring is not supported",
-								front.log.DiagCode.InvalidConstant
+								"const, static, or thread_local tuple destructuring is unsupported",
+								.InvalidConstant
 							);
 						}
 						let mut ann_ty ?*mut middle.types.StType = null;
@@ -1086,10 +1086,28 @@ impl SemaContext {
 					);
 					sym.ty = vty;
 					sym.is_mutable = is_m;
-					sym.is_static = is_st;
+					sym.is_static = is_st || is_tl;
 					sym.local_var = vid;
-					if !is_m && !is_st && vinit.is_valid() && pure_local.ptr(self, vinit) {
+					if !is_m && !sym.is_static && vinit.is_valid() && pure_local.ptr(self, vinit) {
 						sym.is_local_ptr = true;
+					}
+					if !is_c && (is_st || is_tl) && vinit.is_valid()
+						&& !middle.types.is_ty.poison(vty)
+						&& !(self.in_generic_def && self.expr_depends_on_generic(vinit)) {
+						let ek = a.expr_kind(vinit);
+						let is_str_lit = ek == .StringLit || ek == .SrcEmbed || ek == .Stringify;
+						if !is_str_lit && self.eval_const(vinit).kind == .Invalid {
+							let ct_v = ct.eval.expr(self, vinit, null, vty, 0);
+							if ct_v.kind == .Invalid {
+								front.log.report(
+									self.diag,
+									.Error,
+									a.expr_loc(vinit),
+									"static initializer is not a compile-time constant",
+									.InvalidConstant
+								);
+							}
+						}
 					}
 					if is_c && vinit.is_valid() {
 						let cv = self.eval_const(vinit);

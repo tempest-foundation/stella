@@ -2048,3 +2048,88 @@ pub fn main() u8 {
 EOF
 "$compiler" "$work_dir/method_fn_ptr.sl" "--build.output=$work_dir/method_fn_ptr_bin"
 "$work_dir/method_fn_ptr_bin"
+
+# Local let static and let thread_local lower to LLVM globals with persistent storage
+cat > "$work_dir/local_static.sl" << 'EOF'
+fn next_count() i32 {
+	let static mut n i32 = 10;
+	n += 1;
+	n
+}
+
+fn next_zeroed() i32 {
+	let static mut z i32;
+	z += 2;
+	z
+}
+
+fn table_ptr() *i32 {
+	let static vals [3]i32 = [7, 14, 21];
+	&vals[1]
+}
+
+fn add_two(a i32, b i32) i32 {
+	a + b
+}
+
+struct Op {
+	pub bias i32,
+	pub func fn(i32, i32) i32
+}
+
+fn op_ptr() *Op {
+	let static op Op = .{ bias = 5, func = add_two };
+	&op
+}
+
+fn gen_count<T>() i32 {
+	let static mut c i32 = 0;
+	c += 1;
+	c
+}
+
+fn tl_init_ir() i32 {
+	let static thread_local mut t i32 = 3;
+	t
+}
+
+fn tl_step() i32 {
+	let static thread_local mut tz i32;
+	tz += 1;
+	tz
+}
+
+pub fn main() u8 {
+	if next_count() != 11 || next_count() != 12 || next_count() != 13 {
+		return 1;
+	}
+	if next_zeroed() != 2 || next_zeroed() != 4 {
+		return 2;
+	}
+	let p = table_ptr();
+	if *p != 14 {
+		return 3;
+	}
+	let op = op_ptr();
+	if op.func(op.bias, 4) != 9 {
+		return 4;
+	}
+	if gen_count<i32>() != 1 || gen_count<i32>() != 2 {
+		return 5;
+	}
+	if gen_count<u64>() != 1 || gen_count<i32>() != 3 {
+		return 6;
+	}
+	if tl_step() != 1 || tl_step() != 2 {
+		return 7;
+	}
+	let _ = tl_init_ir();
+	0
+}
+EOF
+"$compiler" "$work_dir/local_static.sl" --emit.ir "--build.output=$work_dir/local_static.ll"
+grep -Eq '@n(\.[0-9]+)? = internal global i32 10' "$work_dir/local_static.ll"
+grep -Eq '@vals(\.[0-9]+)? = internal constant \[3 x i32\]' "$work_dir/local_static.ll"
+grep -Eq '@t(\.[0-9]+)? = internal thread_local\(initialexec\) global i32 3' "$work_dir/local_static.ll"
+"$compiler" "$work_dir/local_static.sl" "--build.output=$work_dir/local_static_bin"
+"$work_dir/local_static_bin"

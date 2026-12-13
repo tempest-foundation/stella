@@ -707,6 +707,22 @@ pub mod check {
 					let v front.aosoa.VarDeclId = .{ raw = a.span_get(vars, i) };
 					let vname []u8 = a.var_name(v);
 					let vinit = a.var_init(v);
+					let is_persistent_mut = a.var_flag(v, front.aosoa.attr_flag.var.MUTABLE)
+						&& (a.var_flag(v, front.aosoa.attr_flag.var.STATIC)
+						|| a.var_flag(v, front.aosoa.attr_flag.var.THREAD_LOCAL));
+					if is_persistent_mut {
+						let vty = middle.sema.bounds.env.resolve_check_type(a.var_inferred_ty(v));
+						if vty != null {
+							middle.sema.bounds.env.env.slot.set(
+								env,
+								vname,
+								"",
+								middle.sema.bounds.domains.interval.top(vty),
+								middle.sema.bounds.domains.kb.top(vty)
+							);
+						}
+						continue;
+					}
 					if vinit.is_valid() {
 						if a.expr_kind(vinit) == front.aosoa.ExprKind.StructLit {
 							let fnames = a.expr_field_names(vinit);

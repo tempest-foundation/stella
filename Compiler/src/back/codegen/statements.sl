@@ -72,6 +72,83 @@ mod append {
 	}
 }
 
+fn emit_static_const_init(
+	cg *mut back.codegen.expressions.CodegenState,
+	vinit front.aosoa.ExprId,
+	st_ty *mut middle.types.StType,
+	ll_ty bind.llvm.core.Type
+) bind.llvm.core.Value {
+	if vinit.is_null() {
+		return bind.llvm.core.constant.null_value(ll_ty);
+	}
+	let a = cg.sema.aosoa;
+	let ek = a.expr_kind(vinit);
+	if ek == .StringLit || ek == .SrcEmbed || ek == .Stringify {
+		let s = a.expr_str_val(vinit);
+		let st_u = middle.types.underlying(st_ty);
+		if st_u.kind == .Array {
+			return bind.llvm.core.constant.string(
+				&cg.lc.ctx,
+				if s.len > 0 { s.ptr } else { c"" },
+				s.len,
+				!a.expr_flag(vinit, front.aosoa.expr_flag.is_kind.CSTRING)
+			);
+		}
+		let arr_ty = bind.llvm.core.type.array(
+			bind.llvm.core.type.int8(&cg.lc.ctx),
+			(s.len + 1) cast u64
+		);
+		let mut gstr = bind.llvm.core.add.global(&cg.lc.mod_ref, arr_ty, c".lstr");
+		let cstr_val = bind.llvm.core.constant.string(
+			&cg.lc.ctx,
+			if s.len > 0 { s.ptr } else { c"" },
+			s.len,
+			false
+		);
+		bind.llvm.core.set.initializer(&gstr, cstr_val);
+		bind.llvm.core.set.global_constant(&gstr, true);
+		bind.llvm.core.set.linkage(&gstr, .Private);
+		if st_u.kind == .Pointer {
+			return gstr;
+		}
+		if st_u.kind == .Slice {
+			let len_ll = back.codegen.types.to_llvm.type_of(
+				&cg.lc.ctx,
+				&cg.lc.td,
+				cg.sema.tx.usize_t
+			);
+			let len_v = bind.llvm.core.constant.integer(len_ll, s.len cast u64, false);
+			let mut elems [2]*opaque;
+			elems[0] = gstr.handle;
+			elems[1] = len_v.handle;
+			return bind.llvm.core.constant.composite.record(&cg.lc.ctx, &elems[0], 2, false);
+		}
+	}
+	let cv = middle.sema.validation.ct.eval.expr(cg.sema, vinit, null, st_ty, 0);
+	if cv.kind != .Invalid {
+		let ll_c = back.codegen.expressions.ct_to_llvm_const(cg, &cv, st_ty);
+		if !back.codegen.expressions.is_empty_ll.val(ll_c) {
+			return ll_c;
+		}
+	}
+	let cev = cg.sema.eval_const(vinit);
+	if cev.kind == .Int {
+		let is_signed = middle.types.underlying(st_ty).kind == .SInt;
+		return bind.llvm.core.constant.integer(ll_ty, cev.int_val, is_signed);
+	}
+	if cev.kind == .Float {
+		return bind.llvm.core.constant.real(ll_ty, cev.flt_val);
+	}
+	if cev.kind == .Bool {
+		return bind.llvm.core.constant.integer(
+			ll_ty,
+			if cev.bool_val { 1 } else { 0 },
+			false
+		);
+	}
+	bind.llvm.core.constant.null_value(ll_ty)
+}
+
 /// Statement and function body codegen.
 pub mod emit {
 	/// Helper `defers_from_depth`.
@@ -431,10 +508,35 @@ pub mod emit {
 						&cg.lc.td,
 						st_ty
 					);
-					let cname [*]mut u8 = back.codegen.expressions.cstr_from_slice(
+					let cname = back.codegen.expressions.cstr_from_slice(
 						&cg.sema.aosoa.arena,
 						vname
 					);
+					let is_static = a.var_flag(v, front.aosoa.attr_flag.var.STATIC);
+					let is_tls = a.var_flag(v, front.aosoa.attr_flag.var.THREAD_LOCAL);
+					if is_static || is_tls {
+						let mut gv = bind.llvm.core.add.global(&cg.lc.mod_ref, ll_ty, cname cast _);
+						let init_val = emit_static_const_init(cg, vinit, st_ty, ll_ty);
+						bind.llvm.core.set.initializer(&gv, init_val);
+						if !a.var_flag(v, front.aosoa.attr_flag.var.MUTABLE) {
+							bind.llvm.core.set.global_constant(&gv, true);
+						}
+						bind.llvm.core.set.linkage(&gv, .Internal);
+						if is_tls {
+							bind.llvm.core.set.tls.enable(&gv, true);
+							bind.llvm.core.set.tls.mode(&gv, .InitialExec);
+						}
+						let slot back.codegen.expressions.LocalSlot = .{
+							name = vname,
+							ptr = gv,
+							st_ty = st_ty,
+							ll_ty = ll_ty,
+							scope_depth = cg.scope_depth,
+							has_lifetime = false
+						};
+						let _ = cg.locals.push(&cg.sema.aosoa.arena, slot);
+						continue;
+					}
 					let ptr bind.llvm.core.Value = back.codegen.expressions.alloca_in_entry(
 						cg,
 						ll_ty,

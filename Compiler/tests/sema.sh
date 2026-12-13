@@ -1594,3 +1594,20 @@ expect_sema_err "uncond_precond_overflow" '
 fn dec(x u32) u32 { x - 1 }
 pub fn main() u8 { dec(0) cast u8 }
 ' "E_INTEGER_OVERFLOW"
+
+expect_sema_err "local_static_non_const_init" '
+fn f(x i32) i32 {
+	let static s i32 = x + 1;
+	s
+}
+pub fn main() u8 { f(1) cast u8 }
+' "E_INVALID_CONSTANT"
+
+expect_sema_err "local_tls_in_pure" '
+$fn.pure
+fn f() i32 {
+	let thread_local x i32 = 1;
+	x
+}
+pub fn main() u8 { f() cast u8 }
+' "E_INVALID_ATTRIBUTE"

@@ -37,9 +37,16 @@ pub fn ct_to_llvm_const(
 		.Str => return emit.string_slice(cg, val.str_val),
 		.Null => return bind.llvm.core.constant.null_value(ll_ty),
 		.GlobalAddr => {
-			let sym ?*middle.symbol.Symbol = val.sym;
+			let sym = val.sym;
 			if sym != null {
-				let gs ?*mut GlobalSlot = find.global(cg, sym.mangled);
+				if sym.kind == .Fn {
+					let fs = find.function(cg, sym.mangled);
+					if fs != null {
+						return fs.fn_val;
+					}
+					return empty_ll.val();
+				}
+				let gs = find.global(cg, sym.mangled);
 				if gs != null {
 					return gs.ptr;
 				}
