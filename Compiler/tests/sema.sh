@@ -1559,3 +1559,38 @@ fn main() u8 {
 	0
 }
 ' "E_INVALID_CONSTANT"
+
+# Guarded branch/early-return/short-circuit arithmetic must not become unconditional preconditions
+cat > "$work_dir/guarded_precond.sl" << 'EOF'
+fn is_pow2(x usize) bool {
+	if x == 0 {
+		return false;
+	}
+	(x & (x - 1)) == 0
+}
+
+fn diff_dir(a usize, b usize) usize {
+	if b <= a {
+		return a - b;
+	}
+	b - a
+}
+
+fn short_circuit(x usize) bool {
+	x != 0 && (x - 1) == 0
+}
+
+pub fn main() u8 {
+	let a = is_pow2(0);
+	let b = diff_dir(16, 32) + diff_dir(32, 16);
+	let c = short_circuit(0);
+	if a || b != 32 || c { 1 } else { 0 }
+}
+EOF
+"$compiler" "$work_dir/guarded_precond.sl" --emit.ir "--build.output=$work_dir/guarded_precond.ll"
+
+# Unconditional entry-path overflow still triggers E_INTEGER_OVERFLOW at call site
+expect_sema_err "uncond_precond_overflow" '
+fn dec(x u32) u32 { x - 1 }
+pub fn main() u8 { dec(0) cast u8 }
+' "E_INTEGER_OVERFLOW"

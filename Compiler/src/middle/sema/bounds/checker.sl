@@ -547,6 +547,8 @@ pub mod check {
 		let mut else_env = middle.sema.bounds.env.env.clone(env);
 		narrow_cond(ctx, &then_env, cond, true);
 		narrow_cond(ctx, &else_env, cond, false);
+		let prev_preconds = ctx.preconds;
+		ctx.preconds = null;
 		let mut tres = empty_result();
 		if then_env.reachable && then_b.is_valid() {
 			tres = expr_kind.cond_if(ctx, &then_env, then_b);
@@ -554,6 +556,9 @@ pub mod check {
 		let mut eres = empty_result();
 		if else_env.reachable && else_b.is_valid() {
 			eres = expr_kind.cond_if(ctx, &else_env, else_b);
+		}
+		if then_env.reachable && else_env.reachable {
+			ctx.preconds = prev_preconds;
 		}
 		if !then_env.reachable {
 			*env = else_env;
@@ -794,11 +799,16 @@ pub mod check {
 					a.set_stmt_flag(s, front.aosoa.stmt_flag.prune.THEN, !then_reach);
 					a.set_stmt_flag(s, front.aosoa.stmt_flag.prune.ELSE, !else_reach);
 				}
+				let prev_preconds = ctx.preconds;
+				ctx.preconds = null;
 				if then_reach {
 					stmt(ctx, &then_env, then_b);
 				}
 				if else_reach && else_b.is_valid() {
 					stmt(ctx, &else_env, else_b);
+				}
+				if then_env.reachable && else_env.reachable {
+					ctx.preconds = prev_preconds;
 				}
 				let mut res_env *mut middle.sema.bounds.env.Env = &then_env;
 				if !then_env.reachable {
@@ -825,6 +835,7 @@ pub mod check {
 				let prev_commit = ctx.commit_proofs;
 				let prev_break = ctx.loop_break_env;
 				let prev_cont = ctx.loop_continue_env;
+				ctx.preconds = null;
 				ctx.emit_errors = false;
 				ctx.commit_proofs = false;
 				ctx.loop_break_env = null;
@@ -952,6 +963,9 @@ pub mod check {
 					middle.sema.bounds.octagon.slab_arena.mark(env.arena);
 				let mut out_env = middle.sema.bounds.env.env.clone(env);
 				out_env.reachable = false;
+				let prev_preconds = ctx.preconds;
+				ctx.preconds = null;
+				let mut all_arms_fallthrough = true;
 				let arms = a.stmt_arms(s);
 				for let mut i usize = 0; i < (arms.len cast usize); i += 1 {
 					let arm front.aosoa.MatchArmId = .{ raw = a.span_get(arms, i) };
@@ -1042,11 +1056,17 @@ pub mod check {
 					}
 					if arm_env.reachable {
 						stmt(ctx, &arm_env, arm_body);
+						if !arm_env.reachable {
+							all_arms_fallthrough = false;
+						}
 					}
 					middle.sema.bounds.env.env.into.join(&out_env, &arm_env);
 					if !middle.sema.bounds.env.env.has_big(&out_env) {
 						middle.sema.bounds.octagon.slab_arena.restore(env.arena, mark_arm);
 					}
+				}
+				if all_arms_fallthrough && out_env.reachable {
+					ctx.preconds = prev_preconds;
 				}
 				if !middle.sema.bounds.env.env.has_big(&out_env) && !loop_envs_have_big(ctx) {
 					middle.sema.bounds.env.env.into.copy(env, &out_env);
@@ -1440,8 +1460,13 @@ fn walk_node(
 					res.bool_val = false;
 					return res;
 				}
+				let prev_preconds = ctx.preconds;
+				if !(lr.has_bool && lr.bool_val) {
+					ctx.preconds = null;
+				}
 				if env.num_packs == 0 {
 					let rr = eval_expr(ctx, env, rhs);
+					ctx.preconds = prev_preconds;
 					if lr.has_bool && lr.bool_val && rr.has_bool {
 						res.has_bool = true;
 						res.bool_val = rr.bool_val;
@@ -1451,6 +1476,7 @@ fn walk_node(
 				let mut rhs_env = middle.sema.bounds.env.env.clone(env);
 				narrow_cond(ctx, &rhs_env, lhs, true);
 				let rr = eval_expr(ctx, &rhs_env, rhs);
+				ctx.preconds = prev_preconds;
 				if lr.has_bool && lr.bool_val && rr.has_bool {
 					res.has_bool = true;
 					res.bool_val = rr.bool_val;
@@ -1464,8 +1490,13 @@ fn walk_node(
 					res.bool_val = true;
 					return res;
 				}
+				let prev_preconds = ctx.preconds;
+				if !(lr.has_bool && !lr.bool_val) {
+					ctx.preconds = null;
+				}
 				if env.num_packs == 0 {
 					let rr = eval_expr(ctx, env, rhs);
+					ctx.preconds = prev_preconds;
 					if lr.has_bool && !lr.bool_val && rr.has_bool {
 						res.has_bool = true;
 						res.bool_val = rr.bool_val;
@@ -1475,6 +1506,7 @@ fn walk_node(
 				let mut rhs_env = middle.sema.bounds.env.env.clone(env);
 				narrow_cond(ctx, &rhs_env, lhs, false);
 				let rr = eval_expr(ctx, &rhs_env, rhs);
+				ctx.preconds = prev_preconds;
 				if lr.has_bool && !lr.bool_val && rr.has_bool {
 					res.has_bool = true;
 					res.bool_val = rr.bool_val;
