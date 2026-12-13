@@ -852,9 +852,6 @@ impl TypeContext {
 
 /// Executes `prim_from_name` (prim from name).
 pub fn prim_from_name(tx *mut TypeContext, n []u8) ?*mut StType {
-	if std.str.eq(n, "never") {
-		return tx.never_t;
-	}
 	if std.str.eq(n, "bool") {
 		return tx.bool_t;
 	}
@@ -1194,7 +1191,7 @@ pub mod layout {
 		let u *mut StType = underlying(t);
 		let mut al usize = 1;
 		match u.kind {
-			.Bool => { al = 1; }
+			.Bool | .Never => { al = 1; }
 			.UInt | .SInt | .Float => {
 				let sz = ((u.width + 7) / 8) cast usize;
 				al = if sz > 0 { (if sz < ptr_bytes { sz } else { ptr_bytes }) } else { 1 };
@@ -1252,7 +1249,7 @@ pub mod layout {
 		}
 		let u *mut StType = underlying(t);
 		match u.kind {
-			.Type | .Poison | .SelfType | .TypeParam => return 0,
+			.Never | .Type | .Poison | .SelfType | .TypeParam => return 0,
 			.Bool => return 1,
 			.UInt | .SInt | .Float => {
 				let bits = u.width cast usize;
@@ -1487,7 +1484,7 @@ pub mod format {
 				cap,
 				if u.name.len > 0 { u.name } else { "T" }
 			),
-			.Never => str_buf.write.str(buf, pos, cap, "never"),
+			.Never => str_buf.write.str(buf, pos, cap, "!"),
 			.IntLit => str_buf.write.str(buf, pos, cap, "integer literal"),
 			.FloatLit => str_buf.write.str(buf, pos, cap, "floating-point literal"),
 			.Opaque => str_buf.write.str(

@@ -77,6 +77,7 @@ mod syn_stringify {
 			.Inferred => push_byte(a, buf, '_'),
 			.SelfType => push_str(a, buf, "Self"),
 			.Opaque => push_str(a, buf, "opaque"),
+			.Never => push_byte(a, buf, '!'),
 			.Named => {
 				let path = a.typeref_path(id);
 				if path.len > 0 {

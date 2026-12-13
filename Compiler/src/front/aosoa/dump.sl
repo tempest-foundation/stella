@@ -105,6 +105,7 @@ pub mod dump {
 				std.io.print!(")");
 			}
 			.Opaque => std.io.print!("opaque"),
+			.Never => std.io.print!("!"),
 			.TypeOf => std.io.print!("@of.type(...)"),
 			.SizedPrim => std.io.print!("<prim><...>"),
 			.SelfType => std.io.print!("Self")

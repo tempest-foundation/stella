@@ -4,7 +4,7 @@ import "std/proc.sl";
 
 /// Prints a formatted assertion failure to stderr and aborts the process.
 $!opt.inline
-pub export fn fail(expr []u8, file []u8, line usize, func []u8) never {
+pub export fn fail(expr []u8, file []u8, line usize, func []u8) ! {
 	std.io.eprint!("Assertion failed: {} ({}:{} in {})\n", expr, file, line, func);
 	std.proc.abort();
 }
@@ -18,7 +18,7 @@ pub export fn fail_cmp(
 	file []u8,
 	line usize,
 	func []u8
-) never {
+) ! {
 	std.io.eprint!(
 		"Assertion failed: {} {} {} ({}:{} in {})\n",
 		lhs,
@@ -33,13 +33,13 @@ pub export fn fail_cmp(
 
 /// Prints a formatted panic message to stderr and aborts the process.
 $!opt.inline
-pub export fn panic_at(msg []u8, file []u8, line usize, func []u8) never {
+pub export fn panic_at(msg []u8, file []u8, line usize, func []u8) ! {
 	std.io.eprint!("Panic: {} ({}:{} in {})\n", msg, file, line, func);
 	std.proc.abort();
 }
 
 /// Aborts execution unconditionally with `msg` and the caller's source location.
-pub macro panic(msg []u8) never {
+pub macro panic(msg []u8) ! {
 	std.debug.panic_at(msg, @src.file(), @src.line(), @src.fn());
 }
 

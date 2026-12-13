@@ -893,14 +893,24 @@ pub fn f() {
 EOF
 check_const_error const_diag_err_taken 'bad format'
 
-# @rt.trap() and `never` type, divergence, null-narrowing, and error cases
+# @rt.trap() and `!` never type, divergence, null-narrowing, and error cases
 cat > "$work_dir/rt_trap_ok.sl" << 'EOF'
-fn die() never {
+const let NeverAlias type = !;
+
+struct Holder<T> {
+	tag u8
+}
+
+fn die() ! {
 	@rt.trap();
 }
 
-fn loop_forever() never {
+fn loop_forever() ! {
 	for {}
+}
+
+fn alias_die() NeverAlias {
+	@rt.trap();
 }
 
 fn guard_ret(cond bool) i32 {
@@ -924,7 +934,13 @@ fn expr_pos(cond bool) i32 {
 }
 
 pub export fn main() u8 {
+	let fp fn() ! = die;
+	let _h Holder<!> = .{ tag = 1 };
+	let _s usize = @of.size(!);
+	let _b usize = @of.size(!true);
 	if false {
+		fp();
+		alias_die();
 		loop_forever();
 	}
 	(guard_ret(false) + expr_pos(true)) cast u8
@@ -932,8 +948,9 @@ pub export fn main() u8 {
 EOF
 "$compiler" "$work_dir/rt_trap_ok.sl" --diag.color=never
 
-expect_sema_err "never_falls_off" 'fn f() never {}' "E_INVALID_CONTROL_FLOW"
-expect_sema_err "never_returns_val" 'fn f() never { return 1; }' "E_TYPE_MISMATCH"
+expect_sema_err "never_falls_off" 'fn f() ! {}' "E_INVALID_CONTROL_FLOW"
+expect_sema_err "never_returns_val" 'fn f() ! { return 1; }' "E_TYPE_MISMATCH"
+expect_sema_err "old_never_removed" 'fn f() never { @rt.trap(); }' "E_UNDEFINED_TYPE"
 
 cat > "$work_dir/rt_trap_with_arg.sl" << 'EOF'
 pub export fn f() {

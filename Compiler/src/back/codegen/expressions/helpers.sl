@@ -569,7 +569,7 @@ pub mod sat {
 }
 
 /// Terminates the current block as unreachable after a diverging operation (`llvm.trap` or
-/// `never` call), creating a dead continuation block if a value of `expected` type is needed.
+/// `!` call), creating a dead continuation block if a value of `expected` type is needed.
 pub fn finish_divergent(
 	cg *mut CodegenState,
 	expected ?*mut middle.types.StType

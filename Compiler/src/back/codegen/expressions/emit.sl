@@ -3373,7 +3373,11 @@ pub mod emit {
 				};
 				let op_u *mut middle.types.StType = middle.types.underlying(op_ty);
 				let mut res_val u64 = 0;
-				if !middle.types.is_ty.unit(op_u) {
+				if middle.types.is_ty.unit(op_u) || op_u.kind == middle.types.TypeKind.Never {
+					if ek == front.aosoa.ExprKind.Alignof {
+						res_val = 1;
+					}
+				} else {
 					let ll_ty bind.llvm.core.Type = back.codegen.types.to_llvm.type_of(
 						&cg.lc.ctx,
 						&cg.lc.td,

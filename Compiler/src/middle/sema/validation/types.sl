@@ -39,6 +39,7 @@ impl SemaContext {
 		match self.aosoa.typeref_kind(tr) {
 			.Inferred => return self.tx.inferred_t,
 			.Opaque => return self.tx.opaque_t,
+			.Never => return self.tx.never_t,
 			.SelfType => return self.resolve_self_type(loc),
 			.Pointer => {
 				let base *mut middle.types.StType = self.resolve_type(self.aosoa.typeref_base(tr));

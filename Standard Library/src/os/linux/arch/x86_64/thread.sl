@@ -49,7 +49,7 @@ pub export fn clone(
 }
 
 /// Blocks signals, unmaps `stack_base..stack_base+stack_size`, and exits the thread.
-pub export fn exit_unmap(stack_base *u8, stack_size usize) never {
+pub export fn exit_unmap(stack_base *u8, stack_size usize) ! {
 	let all_sigs u64 = ~(0 cast u64);
 	let _ = std.os.sys.syscall.call4(
 		std.os.sys.syscall.nr.RT_SIGPROCMASK,

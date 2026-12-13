@@ -843,8 +843,13 @@ EOF
 # @rt.trap() codegen: non-trapping paths succeed, trapping path aborts
 cat > "$work_dir/rt_trap.sl" << 'EOF'
 import "std/mem.sl";
+import "std/str.sl";
 
-fn die() never {
+struct NeverBox<T> {
+	tag u8
+}
+
+fn die() ! {
 	@rt.trap();
 }
 
@@ -865,6 +870,17 @@ pub fn main(argc usize, _argv [*][*]u8) u8 {
 	if argc > 1 {
 		die();
 	}
+	let fp fn() ! = die;
+	let nb NeverBox<!> = .{ tag = 7 };
+	if nb.tag != 7 {
+		return 3;
+	}
+	if @of.size(!) != 0 || @of.align(!) != 1 || @of.bits(!) != 0 || @of.size(!true) != 1 {
+		return 4;
+	}
+	if !std.str.eq(@of.name.type(!), "!") || !std.str.eq(@of.name.type(!true), "bool") {
+		return 5;
+	}
 	let mut x i32 = 42;
 	if read_non_null(&x) != 42 {
 		return 1;
@@ -873,6 +889,7 @@ pub fn main(argc usize, _argv [*][*]u8) u8 {
 		return 2;
 	}
 	if false {
+		fp();
 		let _ i32 = @rt.trap();
 	}
 	0

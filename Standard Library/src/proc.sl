@@ -15,18 +15,18 @@ pub export fn exit(code u8) {
 }
 
 /// Abnormally terminates the process.
-pub export fn abort() never {
+pub export fn abort() ! {
 	std.os.proc.abort();
 }
 
 /// Abnormally terminates the process with a panic message and source location.
-pub export fn panic(msg []u8, file []u8, line usize, func []u8) never {
+pub export fn panic(msg []u8, file []u8, line usize, func []u8) ! {
 	std.io.eprint!("panic: {}\n  --> {}:{}\n   in {}\n", msg, file, line, func);
 	@rt.trap();
 }
 
 /// Terminates the process on an unrecoverable panic.
-pub macro panic(msg []u8) never {
+pub macro panic(msg []u8) ! {
 	std.proc.panic(msg, @src.file(), @src.line(), @src.fn());
 }
 

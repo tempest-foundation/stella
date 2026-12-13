@@ -155,7 +155,7 @@ pub fn effective_align(
 			}
 		}
 		_ => {
-			if !middle.types.is_ty.unit(u) {
+			if !middle.types.is_ty.unit(u) && u.kind != middle.types.TypeKind.Never {
 				let ll_ty = to_llvm.type_of(ctx, td, u);
 				al = bind.llvm.target.data.abi.alignment(td, ll_ty);
 			}

@@ -166,6 +166,8 @@ impl Parser {
 			if (self.at(front.token.TokenKind.LBracket) && self.starts_type_at(self.idx))
 				|| self.at(front.token.TokenKind.KwOpaque)
 				|| self.at(front.token.TokenKind.KwFn)
+				|| (self.at(front.token.TokenKind.Bang)
+					&& self.peek(1).kind == front.token.TokenKind.RParen)
 				|| (self.at(front.token.TokenKind.LParen)
 					&& self.peek(1).kind == front.token.TokenKind.RParen)
 				|| self.starts_generic_type_before_rparen() {

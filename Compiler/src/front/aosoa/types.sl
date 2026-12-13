@@ -30,6 +30,7 @@ pub enum TypeRefKind u8 {
 	Function,
 	Tuple,
 	Opaque,
+	Never,
 	TypeOf,
 	SizedPrim,
 	SelfType,

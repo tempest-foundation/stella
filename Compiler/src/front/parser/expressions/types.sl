@@ -350,6 +350,7 @@ impl Parser {
 		if toks.len == 0 || pos >= toks.len {
 			return false;
 		}
+		let orig_pos = pos;
 		for pos < toks.len {
 			let mut next_pos = pos;
 			if toks[next_pos].kind == front.token.TokenKind.Question {
@@ -394,6 +395,22 @@ impl Parser {
 			|| k == front.token.TokenKind.KwType || k == front.token.TokenKind.KwOpaque
 			|| k == front.token.TokenKind.KwSelf || k == front.token.TokenKind.LParen {
 			return true;
+		}
+		if k == front.token.TokenKind.Bang {
+			if pos > orig_pos {
+				return true;
+			}
+			let next = pos + 1;
+			if next >= toks.len {
+				return true;
+			}
+			let nk = toks[next].kind;
+			return nk == front.token.TokenKind.Comma || nk == front.token.TokenKind.RParen
+				|| nk == front.token.TokenKind.Semicolon || nk == front.token.TokenKind.LBrace
+				|| nk == front.token.TokenKind.RBrace || nk == front.token.TokenKind.Assign
+				|| (nk == front.token.TokenKind.Operator && !toks[next].compound_assignment
+					&& (toks[next].op == front.token.Op.Gt || toks[next].op == front.token.Op.Shr
+						|| toks[next].op == front.token.Op.BitOr));
 		}
 		if k == front.token.TokenKind.LBracket {
 			let mut depth i32 = 0;
@@ -637,7 +654,8 @@ impl Parser {
 			}
 			self.expect(front.token.TokenKind.RParen, "')'");
 			self.aosoa.set_typeref_fn_params(r, self.aosoa.push_u32_span(pbuf.data[0..pbuf.len]));
-			if self.starts_type_at(self.idx) || self.at(front.token.TokenKind.Dollar) {
+			if self.starts_type_at(self.idx) || self.at(front.token.TokenKind.Dollar)
+				|| self.at(front.token.TokenKind.Bang) {
 				self.aosoa.set_typeref_fn_ret(r, self.parse_type());
 			}
 			self.aosoa.set_typeref_name(r, "fn");
@@ -753,6 +771,15 @@ impl Parser {
 				loc
 			);
 			self.aosoa.set_typeref_name(r, "opaque");
+			base = r;
+		} else if self.at(front.token.TokenKind.Bang) {
+			let loc = self.peek(0).loc;
+			self.consume();
+			let r front.aosoa.TypeRefId = self.aosoa.alloc_typeref(
+				front.aosoa.TypeRefKind.Never,
+				loc
+			);
+			self.aosoa.set_typeref_name(r, "!");
 			base = r;
 		} else if self.at(front.token.TokenKind.LParen) {
 			let loc = self.peek(0).loc;

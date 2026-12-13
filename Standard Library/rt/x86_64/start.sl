@@ -16,7 +16,7 @@ pub export fn _start() {
 
 /// Captures startup metadata, dispatches to `main`, and exits.
 $[link.used, link.name]
-pub export fn rt_start(argc usize, argv **u8) never {
+pub export fn rt_start(argc usize, argv **u8) ! {
 	std.start.init(argc, argv);
 	let code u8 = std.start.dispatch!(argc, argv);
 	std.os.proc.exit(code);

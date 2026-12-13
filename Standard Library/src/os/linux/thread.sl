@@ -16,13 +16,13 @@ pub export fn clone(
 }
 
 /// Terminates only the calling thread with `code`.
-pub export fn exit(code u32) never {
+pub export fn exit(code u32) ! {
 	let _ = std.os.sys.syscall.call1(std.os.sys.syscall.nr.EXIT, code cast usize);
 	@rt.trap();
 }
 
 /// Blocks signals, unmaps `stack_base..stack_base+stack_size`, and exits the thread.
-pub export fn exit_unmap(stack_base *u8, stack_size usize) never {
+pub export fn exit_unmap(stack_base *u8, stack_size usize) ! {
 	std.os.sys.thread.exit_unmap(stack_base, stack_size);
 }
 

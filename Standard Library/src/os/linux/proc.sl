@@ -23,7 +23,7 @@ fn portable_error(raw usize) isize {
 }
 
 /// Terminates all threads in the current process with `code`.
-pub export fn exit(code u8) never {
+pub export fn exit(code u8) ! {
 	let _ = std.os.sys.syscall.call1(std.os.sys.syscall.nr.EXIT_GROUP, code cast usize);
 	@rt.trap();
 }
@@ -75,7 +75,7 @@ pub export fn sigaction(
 }
 
 /// Resets and unblocks `SIGABRT`, raises `SIGABRT` on the current thread, and traps on return.
-pub export fn abort() never {
+pub export fn abort() ! {
 	let dfl SigAction = .{
 		handler = 0,
 		flags = 0,
