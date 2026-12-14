@@ -6,7 +6,7 @@ import "std/proc.sl";
 import "std/str.sl";
 pub import "./types.sl";
 
-/// Executes the requested build command (`build`, `test`, `install`, or `clean`) on `b`.
+/// Executes the requested build command (`build`, `run`, `test`, `install`, or `clean`) on `b`.
 pub fn run(b *mut Builder) u8 {
 	if std.str.eq(b.command, "clean") {
 		if b.build_dir.len == 0 || std.str.eq(b.build_dir, "/")
@@ -51,7 +51,9 @@ pub fn run(b *mut Builder) u8 {
 	if !build.exec.runner.run.steps(b) {
 		return 1;
 	}
-	if std.str.eq(b.command, "test") {
+	if std.str.eq(b.command, "run") {
+		return build.exec.runner.run.target(b);
+	} else if std.str.eq(b.command, "test") {
 		if !build.exec.runner.run.tests(b) {
 			return 1;
 		}

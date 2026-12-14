@@ -188,6 +188,117 @@ pub mod runner {
 			true
 		}
 
+		fn is_test_artifact(b *build.Builder, art_idx usize) bool {
+			let list = b.tests.as_slice();
+			let target = art_idx cast isize;
+			for let mut i usize = 0; i < list.len; i += 1 {
+				if list[i].artifact_idx == target {
+					return true;
+				}
+			}
+			false
+		}
+
+		fn print_available_executables(b *build.Builder, skip_tests bool) {
+			let arts = b.artifacts.as_slice();
+			let mut any = false;
+			for let mut i usize = 0; i < arts.len; i += 1 {
+				if arts[i].kind != .Executable {
+					continue;
+				}
+				if skip_tests && is_test_artifact(b, i) {
+					continue;
+				}
+				if !any {
+					std.io.eprint!("Available executable targets:");
+					any = true;
+				}
+				std.io.eprint!(" {}", arts[i].name);
+			}
+			if any {
+				std.io.eprint!("\n");
+			}
+		}
+
+		/// Executes the selected executable artifact with `b.run_args` and returns its exit code.
+		pub fn target(b *mut build.Builder) u8 {
+			let arts = b.artifacts.as_slice();
+			let mut selected_idx isize = -1;
+			if b.run_target.len > 0 {
+				for let mut i usize = 0; i < arts.len; i += 1 {
+					if arts[i].kind == .Executable && std.str.eq(arts[i].name, b.run_target) {
+						selected_idx = i cast isize;
+						break;
+					}
+				}
+				if selected_idx < 0 {
+					std.io.eprint!(
+						"stellabuild: executable target `{}` not found\n",
+						b.run_target
+					);
+					print_available_executables(b, false);
+					return 1;
+				}
+			} else {
+				let mut non_test_count usize = 0;
+				let mut non_test_first isize = -1;
+				let mut total_count usize = 0;
+				let mut total_first isize = -1;
+				for let mut i usize = 0; i < arts.len; i += 1 {
+					if arts[i].kind != .Executable {
+						continue;
+					}
+					total_count += 1;
+					if total_first < 0 {
+						total_first = i cast isize;
+					}
+					if !is_test_artifact(b, i) {
+						non_test_count += 1;
+						if non_test_first < 0 {
+							non_test_first = i cast isize;
+						}
+					}
+				}
+				if non_test_count == 1 {
+					selected_idx = non_test_first;
+				} else if non_test_count > 1 {
+					std.io.eprint!(
+						"stellabuild: multiple executable targets found; specify one with "
+					);
+					std.io.eprint!("`stellabuild run <target>`\n");
+					print_available_executables(b, true);
+					return 1;
+				} else if total_count == 1 {
+					selected_idx = total_first;
+				} else if total_count == 0 {
+					std.io.eprint!("stellabuild: no executable target defined in build script\n");
+					return 1;
+				} else {
+					std.io.eprint!(
+						"stellabuild: multiple executable targets found; specify one with "
+					);
+					std.io.eprint!("`stellabuild run <target>`\n");
+					print_available_executables(b, false);
+					return 1;
+				}
+			}
+			let exe_path = artifact_output(b, arts[selected_idx cast usize]);
+			let mut argv = std.collections.Vector<[]u8, std.mem.page.Allocator>.init(&b.alloc);
+			defer argv.deinit();
+			let _ = argv.push(exe_path);
+			let rargs = b.run_args.as_slice();
+			for let mut i usize = 0; i < rargs.len; i += 1 {
+				let _ = argv.push(rargs[i]);
+			}
+			let mut c_args = std.collections.Vector<?[*]u8, std.mem.page.Allocator>.init(&b.alloc);
+			defer c_args.deinit();
+			if !prepare_c_args(b, &argv, &c_args) {
+				return if b.dry_run { 0 } else { 1 };
+			}
+			let st = std.proc.exec(build.fs.path.cstr(&b.alloc, exe_path), c_args.as_slice().ptr);
+			if st < 0 { 1 } else { (st & 0xff) cast u8 }
+		}
+
 		/// Executes all registered test steps.
 		pub fn tests(b *mut build.Builder) bool {
 			let list = b.tests.as_slice();

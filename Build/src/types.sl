@@ -139,8 +139,10 @@ pub struct Builder {
 	pub ar []u8,
 	/// Shared-library linker executable (defaults to `ld.lld`).
 	pub lld []u8,
-	/// Requested subcommand/step (`build`, `test`, `install`, `clean`).
+	/// Requested subcommand/step (`build`, `test`, `install`, `clean`, `run`).
 	pub command []u8,
+	/// Optional executable target name for `stellabuild run`.
+	pub run_target []u8,
 	/// Target architecture (`x86_64`, `aarch64`, `riscv64`).
 	pub arch []u8,
 	/// Maximum parallel compile jobs (defaults to host CPU count).
@@ -159,6 +161,8 @@ pub struct Builder {
 	pub installs std.collections.Vector<InstallItem, std.mem.page.Allocator>,
 	/// Extra raw arguments passed to `stellac` after `--`.
 	pub compiler_args std.collections.Vector<[]u8, std.mem.page.Allocator>,
+	/// Arguments passed to the executed binary after `--` on `stellabuild run`.
+	pub run_args std.collections.Vector<[]u8, std.mem.page.Allocator>,
 	/// Completed build steps for progress reporting.
 	pub step_done usize,
 	/// Total build steps for progress reporting.
@@ -177,6 +181,7 @@ impl Builder {
 			ar = "llvm-ar",
 			lld = "ld.lld",
 			command = "build",
+			run_target = "",
 			arch = build.fs.host_arch(),
 			jobs = build.fs.cpu_count(),
 			verbose = false,
@@ -186,14 +191,20 @@ impl Builder {
 			tests = std.collections.Vector<*mut CommandStep, std.mem.page.Allocator>.init(&alloc),
 			installs = std.collections.Vector<InstallItem, std.mem.page.Allocator>.init(&alloc),
 			compiler_args = std.collections.Vector<[]u8, std.mem.page.Allocator>.init(&alloc),
+			run_args = std.collections.Vector<[]u8, std.mem.page.Allocator>.init(&alloc),
 			step_done = 0,
 			step_total = 0
 		};
 		let mut passthrough = false;
+		let mut have_command = false;
 		for let mut i usize = 1; i < argc; i += 1 {
 			let arg = std.str.c.from(argv[i]);
 			if passthrough {
-				let _ = b.compiler_args.push(arg);
+				if std.str.eq(b.command, "run") {
+					let _ = b.run_args.push(arg);
+				} else {
+					let _ = b.compiler_args.push(arg);
+				}
 				continue;
 			}
 			if std.str.eq(arg, "--") {
@@ -213,8 +224,17 @@ impl Builder {
 			} else if has_prefix(arg, "--build.jobs=") {
 				let parsed = parse_usize(arg[13..arg.len]);
 				b.jobs = if parsed > 0 { parsed } else { 1 };
+			} else if has_prefix(arg, "--run.target=") {
+				b.run_target = arg[13..arg.len];
 			} else if !has_prefix(arg, "-") {
-				b.command = arg;
+				if !have_command {
+					b.command = arg;
+					have_command = true;
+				} else if std.str.eq(b.command, "run") && b.run_target.len == 0 {
+					b.run_target = arg;
+				} else {
+					b.command = arg;
+				}
 			}
 		}
 		b
@@ -249,6 +269,7 @@ impl Builder {
 		self.tests.deinit();
 		self.installs.deinit();
 		self.compiler_args.deinit();
+		self.run_args.deinit();
 	}
 
 	/// Sets the default installation prefix if `--install.prefix=` was not passed.

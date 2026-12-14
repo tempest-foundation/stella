@@ -70,6 +70,41 @@ pub fn main() u8 {
 		|| !assert_true(std.str.eq(cargs[1], "extra"), "compiler_args[1]") {
 		return 1;
 	}
+
+	let mut r0 = c"stellabuild";
+	let mut r1 = c"run";
+	let mut r2 = c"demo";
+	let mut r3 = c"--";
+	let mut r4 = c"--flag";
+	let mut r5 = c"val";
+	let mut r_argv = [r0, r1, r2, r3, r4, r5];
+	let mut b4 = build.Builder.init(6, r_argv[..].ptr);
+	defer b4.deinit();
+	let rargs = b4.run_args.as_slice();
+	if !assert_true(std.str.eq(b4.command, "run"), "run command")
+		|| !assert_true(std.str.eq(b4.run_target, "demo"), "run positional target")
+		|| !assert_true(b4.compiler_args.len() == 0, "run does not populate compiler_args")
+		|| !assert_true(rargs.len == 2, "run_args.len")
+		|| !assert_true(std.str.eq(rargs[0], "--flag"), "run_args[0]")
+		|| !assert_true(std.str.eq(rargs[1], "val"), "run_args[1]") {
+		return 1;
+	}
+
+	let mut rt0 = c"stellabuild";
+	let mut rt1 = c"run";
+	let mut rt2 = c"--run.target=app";
+	let mut rt3 = c"--";
+	let mut rt4 = c"hello";
+	let mut rt_argv = [rt0, rt1, rt2, rt3, rt4];
+	let mut b5 = build.Builder.init(5, rt_argv[..].ptr);
+	defer b5.deinit();
+	let rt_args = b5.run_args.as_slice();
+	if !assert_true(std.str.eq(b5.command, "run"), "run flag command")
+		|| !assert_true(std.str.eq(b5.run_target, "app"), "run explicit target")
+		|| !assert_true(rt_args.len == 1, "run explicit args len")
+		|| !assert_true(std.str.eq(rt_args[0], "hello"), "run explicit args[0]") {
+		return 1;
+	}
 	std.io.print!("all StellaBuild tests passed\n");
 	0
 }
