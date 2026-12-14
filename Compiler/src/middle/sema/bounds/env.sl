@@ -204,6 +204,27 @@ fn extract_var_key(
 	false
 }
 
+fn extract_root_var_name(
+	a *front.aosoa.AoSoAContext,
+	mut e front.aosoa.ExprId,
+	name_out *mut []u8
+) bool {
+	for e.is_valid() {
+		let ek = a.expr_kind(e);
+		if ek == front.aosoa.ExprKind.Ident && a.expr_path(e).len == 1 {
+			let p = a.expr_path(e);
+			*name_out = a.str(.{ raw = a.span_get(p, 0) });
+			return true;
+		}
+		if ek == front.aosoa.ExprKind.Member || ek == front.aosoa.ExprKind.Index {
+			e = a.expr_lhs(e);
+			continue;
+		}
+		break;
+	}
+	false
+}
+
 fn collect_cond_thresholds(
 	a *front.aosoa.AoSoAContext,
 	layout *mut FnLayout,
@@ -254,8 +275,7 @@ mod scan_layout {
 		match a.expr_kind(e) {
 			.AddrOf => {
 				let mut n []u8 = "";
-				let mut f []u8 = "";
-				if extract_var_key(a, lhs, &n, &f) {
+				if extract_root_var_name(a, lhs, &n) {
 					escaped.mark(layout, n);
 				}
 				expr(a, layout, lhs);
@@ -305,6 +325,29 @@ mod scan_layout {
 				expr(a, layout, rhs);
 			}
 			.Call => {
+				if a.expr_flag(e, front.aosoa.expr_flag.is_call.METHOD)
+					&& lhs.is_valid()
+					&& a.expr_kind(lhs) == front.aosoa.ExprKind.Member {
+					let mut mutates_rcv = true;
+					let lraw ?*opaque = a.expr_sema_ty(lhs);
+					if lraw != null {
+						let lty *mut middle.types.StType =
+							(lraw mutcast) cast *mut middle.types.StType;
+						let lu *mut middle.types.StType = middle.types.underlying(lty);
+						if lu.kind == middle.types.TypeKind.Function && lu.fn_params.len > 0 {
+							let p0u *mut middle.types.StType =
+								middle.types.underlying(lu.fn_params.data[0]);
+							mutates_rcv = p0u.kind == middle.types.TypeKind.Pointer
+								&& p0u.is_mutable;
+						}
+					}
+					if mutates_rcv {
+						let mut n []u8 = "";
+						if extract_root_var_name(a, a.expr_lhs(lhs), &n) {
+							escaped.mark(layout, n);
+						}
+					}
+				}
 				expr(a, layout, lhs);
 				let args = a.expr_args(e);
 				for let mut i usize = 0; i < (args.len cast usize); i += 1 {
