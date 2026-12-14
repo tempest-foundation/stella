@@ -126,6 +126,12 @@ pub struct DeferredMacroCall {
 	pub raw_args front.aosoa.SpanU32
 }
 
+/// Stores the module path where a trait declaration lives.
+pub struct TraitModEntry {
+	/// Module path segments of the trait declaration.
+	pub mod_path front.aosoa.ValList<[]u8>
+}
+
 /// Represents the `TraitImplEntry` data structure.
 pub struct TraitImplEntry {
 	/// Stores the `trait_name` field (trait name).
@@ -216,6 +222,8 @@ pub struct SemaContext {
 	pub trait_impls front.aosoa.ValList<TraitImplEntry>,
 	/// Stores the `traits` field (traits).
 	pub traits front.aosoa.ValList<front.aosoa.TraitDeclId>,
+	/// Module path where each registered trait in `traits` was declared.
+	pub trait_mod_paths front.aosoa.ValList<TraitModEntry>,
 	/// Stores the `foreign_traits` field (foreign traits).
 	pub foreign_traits front.aosoa.ValList<[]u8>,
 	/// Stores the `mod_names` field (mod names).
@@ -316,6 +324,7 @@ impl SemaContext {
 			generic_impls = front.aosoa.ValList<GenericImplEntry>.empty(),
 			trait_impls = front.aosoa.ValList<TraitImplEntry>.empty(),
 			traits = front.aosoa.ValList<front.aosoa.TraitDeclId>.empty(),
+			trait_mod_paths = front.aosoa.ValList<TraitModEntry>.empty(),
 			foreign_traits = front.aosoa.ValList<[]u8>.empty(),
 			mod_names = front.aosoa.ValList<[]u8>.empty(),
 			generic_types = front.aosoa.ValList<GenericTypeInst>.empty(),

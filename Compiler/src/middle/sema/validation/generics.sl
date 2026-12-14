@@ -330,6 +330,46 @@ pub fn instantiate_generic_fn(
 	expected ?*mut middle.types.StType,
 	call_span front.log.SourceSpan
 ) ?*mut middle.symbol.Symbol {
+	generic_fn_inst_core(
+		self,
+		origin_sym,
+		arg_exprs,
+		explicit_gargs,
+		expected,
+		call_span,
+		false
+	)
+}
+
+/// Instantiates a generic function or macro for UFCS, allowing auto-ref/deref on arg 0.
+pub fn ufcs_generic_fn(
+	self *mut SemaContext,
+	origin_sym ?*middle.symbol.Symbol,
+	arg_exprs front.aosoa.SpanU32,
+	explicit_gargs front.aosoa.SpanU32,
+	expected ?*mut middle.types.StType,
+	call_span front.log.SourceSpan
+) ?*mut middle.symbol.Symbol {
+	generic_fn_inst_core(
+		self,
+		origin_sym,
+		arg_exprs,
+		explicit_gargs,
+		expected,
+		call_span,
+		true
+	)
+}
+
+fn generic_fn_inst_core(
+	self *mut SemaContext,
+	origin_sym ?*middle.symbol.Symbol,
+	arg_exprs front.aosoa.SpanU32,
+	explicit_gargs front.aosoa.SpanU32,
+	expected ?*mut middle.types.StType,
+	call_span front.log.SourceSpan,
+	auto_ref_first bool
+) ?*mut middle.symbol.Symbol {
 	if origin_sym == null || origin_sym.fn_decl.is_null() {
 		return null;
 	}
@@ -410,6 +450,18 @@ pub fn instantiate_generic_fn(
 		} else {
 			arg_tys.len
 		};
+		if auto_ref_first && pcount > 0 {
+			let p0 front.aosoa.ParamId = .{ raw = a.span_get(fn_params, 0) };
+			let p0_tr = a.param_ty(p0);
+			let a0_u *mut middle.types.StType = middle.types.underlying(arg_tys.data[0]);
+			if a.typeref_kind(p0_tr) == front.aosoa.TypeRefKind.Pointer
+				&& a0_u.kind != middle.types.TypeKind.Pointer {
+				arg_tys.data[0] = self.tx.pointer_with(arg_tys.data[0], false, false, false, false);
+			} else if a.typeref_kind(p0_tr) != front.aosoa.TypeRefKind.Pointer
+				&& a0_u.kind == middle.types.TypeKind.Pointer {
+				arg_tys.data[0] = a0_u.base_type();
+			}
+		}
 		let valid_expected bool = expected != null && !middle.types.is_ty.poison(expected)
 			&& !middle.types.contains_inferred(expected);
 

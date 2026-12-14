@@ -1628,3 +1628,14 @@ fn f() i32 {
 }
 pub fn main() u8 { f() cast u8 }
 ' "E_INVALID_ATTRIBUTE"
+
+expect_sema_err "ufcs_macro_non_macro_bang" '
+struct S { pub x i32 }
+impl S {
+	pub fn get(self *Self) i32 { self.x }
+}
+pub fn main() u8 {
+	let s S = .{ x = 1 };
+	s.get!() cast u8
+}
+' "cannot invoke non-macro with"

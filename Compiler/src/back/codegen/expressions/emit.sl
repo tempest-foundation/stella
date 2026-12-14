@@ -1415,7 +1415,16 @@ pub mod emit {
 					}
 				}
 				}
+				let mut mcall_is_macro = false;
 				if is_mcall && lhs.is_valid() && lhs_k == front.aosoa.ExprKind.Member
+					&& lhs_ssym != null {
+					let msym_chk = lhs_ssym cast *middle.symbol.Symbol;
+					mcall_is_macro = msym_chk.kind == middle.symbol.SymKind.Fn
+						&& msym_chk.fn_decl.is_valid()
+						&& a.fn_flag(msym_chk.fn_decl, front.aosoa.decl_flag.fn_decl.MACRO);
+				}
+				if is_mcall && !mcall_is_macro && lhs.is_valid()
+					&& lhs_k == front.aosoa.ExprKind.Member
 					&& lhs_ssym != null {
 					let msym = lhs_ssym cast *middle.symbol.Symbol;
 					let mty ?*mut middle.types.StType = msym.ty;
@@ -1644,9 +1653,12 @@ pub mod emit {
 							let fparams = a.fn_params(csym.fn_decl);
 							let mdef_args = a.expr_default_args(e);
 							let mut macro_args = args;
-							if mdef_args.len > 0 {
+							if mcall_is_macro || mdef_args.len > 0 {
 								let mut comb front.aosoa.ValList<u32> =
 									front.aosoa.ValList<u32>.empty();
+								if mcall_is_macro {
+									let _ = comb.push(&cg.sema.aosoa.arena, a.expr_lhs(lhs).raw);
+								}
 								for let mut ai usize = 0; ai < argc; ai += 1 {
 									let _ = comb.push(&cg.sema.aosoa.arena, a.span_get(args, ai));
 								}
@@ -1675,12 +1687,57 @@ pub mod emit {
 								} else {
 									expr_type(cg, ae, null)
 								};
-								let pval bind.llvm.core.Value = macro_argument(
-									cg,
-									&frame,
-									pi,
-									pty
-								);
+								let mut pval = empty_ll.val();
+								if mcall_is_macro && pi == 0 {
+									let recv_ty *mut middle.types.StType = expr_type(cg, ae, null);
+									let recv_u *mut middle.types.StType =
+										middle.types.underlying(recv_ty);
+									let pty_u *mut middle.types.StType =
+										middle.types.underlying(pty);
+									if pty_u.kind == middle.types.TypeKind.Pointer
+										&& recv_u.kind != middle.types.TypeKind.Pointer {
+										pval = lvalue.emit(cg, ae, null);
+										if is_empty_ll.val(pval) {
+											let recv_ll bind.llvm.core.Type =
+												back.codegen.types.to_llvm.type_of(
+												&cg.lc.ctx,
+												&cg.lc.td,
+												recv_ty
+											);
+											let tmp_s bind.llvm.core.Value =
+												alloca_in_entry(cg, recv_ll, c"selftmp", recv_ty);
+											let rv = expr(cg, ae, recv_ty);
+											if !is_empty_ll.val(rv) {
+												let _ = bind.llvm.ir.store(
+													&cg.lc.builder,
+													rv,
+													tmp_s
+												);
+											}
+											pval = tmp_s;
+										}
+									} else if pty_u.kind != middle.types.TypeKind.Pointer
+										&& recv_u.kind == middle.types.TypeKind.Pointer {
+										let ptr_v = expr(cg, ae, recv_ty);
+										let val_ll bind.llvm.core.Type =
+											back.codegen.types.to_llvm.type_of(
+											&cg.lc.ctx,
+											&cg.lc.td,
+											pty
+										);
+										pval = bind.llvm.ir.load(
+											&cg.lc.builder,
+											val_ll,
+											ptr_v,
+											c"selfld"
+										);
+										bind.llvm.core.set.alignment(&pval, 1);
+									} else {
+										pval = macro_argument(cg, &frame, pi, pty);
+									}
+								} else {
+									pval = macro_argument(cg, &frame, pi, pty);
+								}
 								let pll bind.llvm.core.Type = back.codegen.types.to_llvm.type_of(
 									&cg.lc.ctx,
 									&cg.lc.td,

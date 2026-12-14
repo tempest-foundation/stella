@@ -2697,3 +2697,81 @@ if llvm-nm -u "$work_dir/priv_impl_user.o" | grep -Eq 'Inner\.(get|add_cold)|Pub
 fi
 "$compiler" "$work_dir/priv_impl_user.sl" --opt.base=perf.high "--build.output=$work_dir/priv_impl_user_bin"
 "$work_dir/priv_impl_user_bin"
+
+# UFCS macro calls disambiguate from same-name methods via '!' and search type/trait modules
+cat > "$work_dir/ufcs_macro_lib.sl" << 'EOF'
+mod ufcs_macro_lib;
+
+pub trait Acc {
+	fn push(self *mut Self, v i32);
+}
+
+pub macro push<A Acc>(acc *mut A, a i32, b i32) {
+	acc.push(a + b);
+}
+
+pub mod sub {
+	pub struct Sum {
+		pub total i32
+	}
+
+	impl ufcs_macro_lib.Acc for Sum {
+		pub fn push(self *mut Self, v i32) {
+			self.total += v;
+		}
+	}
+}
+EOF
+cat > "$work_dir/ufcs_macro_user.sl" << 'EOF'
+import "./ufcs_macro_lib.sl";
+
+struct LocalAcc {
+	total i32
+}
+
+impl ufcs_macro_lib.Acc for LocalAcc {
+	pub fn push(self *mut Self, v i32) {
+		self.total += v;
+	}
+}
+
+struct Box {
+	v i32
+}
+
+impl Box {
+	pub fn get(self *Self) i32 {
+		self.v
+	}
+}
+
+macro get(b *Box) i32 {
+	b.v * 2
+}
+
+fn push_generic<A ufcs_macro_lib.Acc>(a *mut A) {
+	a.push!(10, 5);
+}
+
+pub fn main() u8 {
+	let mut s ufcs_macro_lib.sub.Sum = .{ total = 0 };
+	s.push(1);
+	s.push!(2, 3);
+	if s.total != 6 {
+		return 1;
+	}
+	let mut la LocalAcc = .{ total = 0 };
+	la.push!(4, 5);
+	push_generic(&la);
+	if la.total != 24 {
+		return 2;
+	}
+	let b Box = .{ v = 21 };
+	if b.get() != 21 || b.get!() != 42 {
+		return 3;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/ufcs_macro_user.sl" "--build.output=$work_dir/ufcs_macro_user_bin"
+"$work_dir/ufcs_macro_user_bin"

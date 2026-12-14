@@ -253,6 +253,209 @@ impl SemaContext {
 		null
 	}
 
+	/// Looks up a free function or macro matching `want_macro` in `mod_path` or its ancestors.
+	pub fn lookup_ufcs_in_mod_or_parents(
+		self *SemaContext,
+		mod_path ?*front.aosoa.ValList<[]u8>,
+		name []u8,
+		want_macro bool
+	) ?*mut middle.symbol.Symbol {
+		if mod_path == null || mod_path.len == 0 {
+			return null;
+		}
+		let a *front.aosoa.AoSoAContext = self.aosoa;
+		if self.imp_name_bucket_cap > 0 {
+			let mask = self.imp_name_bucket_cap - 1;
+			let b usize = (std.hash.fnv.v1a.bits32.hash(name) cast usize) & mask;
+			let mut plen = mod_path.len;
+			for plen > 0 {
+				let mut cur = self.imp_name_buckets[b];
+				for cur >= 0 {
+					let qs = self.imported_syms.data[cur];
+					if qs.mod_path.len == plen && qs.sym.kind == middle.symbol.SymKind.Fn
+						&& std.str.eq(qs.sym.simple, name) {
+						let sym_is_macro = qs.sym.fn_decl.is_valid()
+							&& a.fn_flag(qs.sym.fn_decl, front.aosoa.decl_flag.fn_decl.MACRO);
+						if sym_is_macro == want_macro && self.is_qualified_sym_visible(&qs) {
+							let mut matched = true;
+							for let mut j usize = 0; j < plen; j += 1 {
+								if !std.str.eq(qs.mod_path.data[j], mod_path.data[j]) {
+									matched = false;
+									break;
+								}
+							}
+							if matched {
+								return qs.sym;
+							}
+						}
+					}
+					cur = self.imp_name_next.data[cur];
+				}
+				plen -= 1;
+			}
+			return null;
+		}
+		let mut plen = mod_path.len;
+		for plen > 0 {
+			for let mut i usize = 0; i < self.imported_syms.len; i += 1 {
+				let qs = self.imported_syms.data[i];
+				if qs.sym.kind != middle.symbol.SymKind.Fn
+					|| !std.str.eq(qs.sym.simple, name)
+					|| qs.mod_path.len != plen {
+					continue;
+				}
+				let sym_is_macro = qs.sym.fn_decl.is_valid()
+					&& a.fn_flag(qs.sym.fn_decl, front.aosoa.decl_flag.fn_decl.MACRO);
+				if sym_is_macro != want_macro || !self.is_qualified_sym_visible(&qs) {
+					continue;
+				}
+				let mut matched = true;
+				for let mut j usize = 0; j < plen; j += 1 {
+					if !std.str.eq(qs.mod_path.data[j], mod_path.data[j]) {
+						matched = false;
+						break;
+					}
+				}
+				if matched {
+					return qs.sym;
+				}
+			}
+			plen -= 1;
+		}
+		null
+	}
+
+	fn lookup_ufcs_in_trait_mod(
+		self *SemaContext,
+		trait_name []u8,
+		name []u8,
+		want_macro bool
+	) ?*mut middle.symbol.Symbol {
+		if trait_name.len == 0 {
+			return null;
+		}
+		let a *front.aosoa.AoSoAContext = self.aosoa;
+		let tlen = if self.traits.len < self.trait_mod_paths.len {
+			self.traits.len
+		} else {
+			self.trait_mod_paths.len
+		};
+		for let mut ti usize = 0; ti < tlen; ti += 1 {
+			let tdecl = self.traits.data[ti];
+			if std.str.eq(a.trait_name(tdecl), trait_name) {
+				let mp = &self.trait_mod_paths.data[ti].mod_path;
+				let found = self.lookup_ufcs_in_mod_or_parents(mp, name, want_macro);
+				if found != null {
+					return found;
+				}
+			}
+		}
+		null
+	}
+
+	/// Looks up a UFCS function or macro in the receiver type's or traits' modules.
+	pub fn lookup_ufcs_for_type(
+		self *mut SemaContext,
+		base_u *mut middle.types.StType,
+		name []u8,
+		want_macro bool
+	) ?*mut middle.symbol.Symbol {
+		let a *front.aosoa.AoSoAContext = self.aosoa;
+		let orig_raw ?*opaque = base_u.generic_origin_sym;
+		if orig_raw != null {
+			let osym = orig_raw cast *middle.symbol.Symbol;
+			if osym.mod_path.len > 0 {
+				let found = self.lookup_ufcs_in_mod_or_parents(
+					&osym.mod_path,
+					name,
+					want_macro
+				);
+				if found != null {
+					return found;
+				}
+			}
+		} else if base_u.name.len > 0 {
+			if self.imp_name_bucket_cap > 0 {
+				let mask = self.imp_name_bucket_cap - 1;
+				let b usize = (std.hash.fnv.v1a.bits32.hash(base_u.name) cast usize) & mask;
+				let mut cur = self.imp_name_buckets[b];
+				for cur >= 0 {
+					let qs = self.imported_syms.data[cur];
+					let qsty ?*mut middle.types.StType = qs.sym.ty;
+					if std.str.eq(qs.sym.simple, base_u.name) && qsty != null
+						&& middle.types.eq(middle.types.underlying(qsty), base_u) {
+						let found = self.lookup_ufcs_in_mod_or_parents(
+							&qs.mod_path,
+							name,
+							want_macro
+						);
+						if found != null {
+							return found;
+						}
+					}
+					cur = self.imp_name_next.data[cur];
+				}
+			} else {
+				for let mut i usize = 0; i < self.imported_syms.len; i += 1 {
+					let qs = self.imported_syms.data[i];
+					let qsty ?*mut middle.types.StType = qs.sym.ty;
+					if std.str.eq(qs.sym.simple, base_u.name) && qsty != null
+						&& middle.types.eq(middle.types.underlying(qsty), base_u) {
+						let found = self.lookup_ufcs_in_mod_or_parents(
+							&qs.mod_path,
+							name,
+							want_macro
+						);
+						if found != null {
+							return found;
+						}
+					}
+				}
+			}
+		}
+		for let mut i usize = 0; i < self.trait_impls.len; i += 1 {
+			let te = self.trait_impls.data[i];
+			if middle.types.eq(middle.types.underlying(te.target_ty), base_u) {
+				let found = self.lookup_ufcs_in_trait_mod(te.trait_name, name, want_macro);
+				if found != null {
+					return found;
+				}
+			}
+		}
+		for let mut i usize = 0; i < self.generic_impls.len; i += 1 {
+			let ge = self.generic_impls.data[i];
+			if !a.impl_is_inherent(ge.imp) && self.generic_impl_matches_type(&ge, base_u) {
+				let found = self.lookup_ufcs_in_trait_mod(
+					a.impl_trait_name(ge.imp),
+					name,
+					want_macro
+				);
+				if found != null {
+					return found;
+				}
+			}
+		}
+		if base_u.kind == middle.types.TypeKind.TypeParam && base_u.generic_param_id != 0 {
+			let tbs = a.gparam_trait_bounds(.{ raw = base_u.generic_param_id });
+			for let mut bi usize = 0; bi < (tbs.len cast usize); bi += 1 {
+				let btr front.aosoa.TypeRefId = .{ raw = a.span_get(tbs, bi) };
+				if btr.is_null() {
+					continue;
+				}
+				let bp = a.typeref_path(btr);
+				if bp.len == 0 {
+					continue;
+				}
+				let bname []u8 = a.str(.{ raw = a.span_get(bp, (bp.len - 1) cast usize) });
+				let found = self.lookup_ufcs_in_trait_mod(bname, name, want_macro);
+				if found != null {
+					return found;
+				}
+			}
+		}
+		null
+	}
+
 	fn is_qualified_sym_visible(self *SemaContext, qs *QualifiedSym) bool {
 		if qs.sym.is_pub {
 			return true;
@@ -1094,6 +1297,17 @@ impl SemaContext {
 		target_ty ?*mut middle.types.StType,
 		name []u8
 	) ?*mut middle.symbol.Symbol {
+		self.lookup_impl_method_filtered(target_ty, name, false, false)
+	}
+
+	/// Looks up an impl or trait method on `target_ty`, optionally filtering by macro kind.
+	pub fn lookup_impl_method_filtered(
+		self *mut SemaContext,
+		target_ty ?*mut middle.types.StType,
+		name []u8,
+		filter_macro bool,
+		want_macro bool
+	) ?*mut middle.symbol.Symbol {
 		if target_ty == null {
 			return null;
 		}
@@ -1119,7 +1333,9 @@ impl SemaContext {
 					let tmethods = a.trait_methods(tdecl);
 					for let mut tm usize = 0; tm < (tmethods.len cast usize); tm += 1 {
 						let m front.aosoa.FnDeclId = .{ raw = a.span_get(tmethods, tm) };
-						if std.str.eq(a.fn_name(m), name) {
+						if std.str.eq(a.fn_name(m), name)
+							&& (!filter_macro
+							|| a.fn_flag(m, front.aosoa.decl_flag.fn_decl.MACRO) == want_macro) {
 							let prev_self ?*mut middle.types.StType = self.current_self_ty;
 							let prev_gsubst = self.generic_subst.len;
 							self.current_self_ty = u;
@@ -1190,7 +1406,9 @@ impl SemaContext {
 		}
 		for let mut i usize = 0; i < self.impl_methods.len; i += 1 {
 			let e = self.impl_methods.data[i];
-			if middle.types.eq(e.target_ty, u) && std.str.eq(a.fn_name(e.fn_decl), name) {
+			if middle.types.eq(e.target_ty, u) && std.str.eq(a.fn_name(e.fn_decl), name)
+				&& (!filter_macro
+				|| a.fn_flag(e.fn_decl, front.aosoa.decl_flag.fn_decl.MACRO) == want_macro) {
 				return e.sym;
 			}
 		}
@@ -1207,7 +1425,10 @@ impl SemaContext {
 						for let mut j usize = 0; j < (methods.len cast usize); j += 1 {
 							let cand front.aosoa.FnDeclId = .{ raw = a.span_get(methods, j) };
 							if std.str.eq(a.fn_name(cand), name)
-								&& a.fn_generic_params(cand).len == 0 {
+								&& a.fn_generic_params(cand).len == 0
+								&& (!filter_macro
+								|| a.fn_flag(cand, front.aosoa.decl_flag.fn_decl.MACRO)
+									== want_macro) {
 								m = cand;
 								break;
 							}
@@ -1227,7 +1448,10 @@ impl SemaContext {
 										) };
 										if std.str.eq(a.fn_name(dm), name)
 											&& a.fn_body(dm).is_valid()
-											&& a.fn_generic_params(dm).len == 0 {
+											&& a.fn_generic_params(dm).len == 0
+											&& (!filter_macro
+											|| a.fn_flag(dm, front.aosoa.decl_flag.fn_decl.MACRO)
+												== want_macro) {
 											m = dm;
 											default_trait_name = itn;
 											break;

@@ -735,6 +735,14 @@ impl SemaContext {
 						let _ = self.foreign_traits.push(&self.aosoa.arena, a.trait_name(tr));
 					}
 					let _ = self.traits.push(&self.aosoa.arena, tr);
+					let t_mp TraitModEntry = .{
+						mod_path = if mod_path != null {
+							*mod_path
+						} else {
+							front.aosoa.ValList<[]u8>.empty()
+						}
+					};
+					let _ = self.trait_mod_paths.push(&self.aosoa.arena, t_mp);
 				}
 			}
 			.Impl => {
