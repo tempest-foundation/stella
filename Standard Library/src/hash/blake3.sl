@@ -24,8 +24,10 @@ mod flag {
 	pub const let PARENT u8 = 4;
 	pub const let ROOT u8 = 8;
 	pub const let KEYED u8 = 16;
-	pub const let DERIVE_CONTEXT u8 = 32;
-	pub const let DERIVE_MATERIAL u8 = 64;
+	mod derive {
+		pub const let CONTEXT u8 = 32;
+		pub const let MATERIAL u8 = 64;
+	}
 }
 
 const let IV [8]u32 = [
@@ -313,11 +315,11 @@ impl Hasher {
 
 	/// Initializes a BLAKE3 key-derivation hasher for domain-separation `context`.
 	pub export fn init_derive_key(context []u8) Self {
-		let mut ctx_hasher = init_internal(IV, flag.DERIVE_CONTEXT);
+		let mut ctx_hasher = init_internal(IV, flag.derive.CONTEXT);
 		ctx_hasher.update(context);
 		let ctx_key = ctx_hasher.finalize();
 		ctx_hasher.clear();
-		init_internal(words_from_le_bytes(ctx_key[..]), flag.DERIVE_MATERIAL)
+		init_internal(words_from_le_bytes(ctx_key[..]), flag.derive.MATERIAL)
 	}
 
 	/// Zeroizes internal key material and buffered state with volatile writes.
