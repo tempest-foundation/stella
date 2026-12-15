@@ -3053,3 +3053,63 @@ pub fn main() u8 {
 EOF
 "$compiler" "$work_dir/generic_traits.sl" "--build.output=$work_dir/generic_traits_bin"
 "$work_dir/generic_traits_bin"
+
+# Dotted inline `mod` blocks and dotted namespace-qualified top-level declarations
+cat > "$work_dir/dotted_ns.sl" << 'EOF'
+pub mod find.stdlib {
+	pub fn base() i32 {
+		10
+	}
+}
+
+pub fn find.stdlib.bar() i32 {
+	base() + OFFSET
+}
+
+pub macro find.stdlib.double(x i32) i32 {
+	x + x
+}
+
+pub struct find.stdlib.Holder {
+	pub val i32
+}
+
+pub union find.stdlib.Bits {
+	pub i i32,
+	pub u u32
+}
+
+pub enum find.stdlib.Step u8 {
+	One = 1,
+	Three = 3
+}
+
+pub trait find.stdlib.Get {
+	fn get(self *Self) i32;
+}
+
+impl find.stdlib.Get for find.stdlib.Holder {
+	fn get(self *Self) i32 {
+		self.val
+	}
+}
+
+pub const let find.stdlib.OFFSET i32 = 5;
+pub const let find.stdlib.Num type = i32;
+pub let mut find.stdlib.ACC i32 = 2;
+
+pub fn main() u8 {
+	let h find.stdlib.Holder = .{ val = find.stdlib.bar() };
+	let b find.stdlib.Bits = .{ i = find.stdlib.double!(4) };
+	let s find.stdlib.Step = .Three;
+	find.stdlib.ACC += 1;
+	let total find.stdlib.Num = h.get() + b.i + (s cast i32) + find.stdlib.ACC;
+	// 15 + 8 + 3 + 3 = 29
+	if total != 29 {
+		return 1;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/dotted_ns.sl" "--build.output=$work_dir/dotted_ns_bin"
+"$work_dir/dotted_ns_bin"

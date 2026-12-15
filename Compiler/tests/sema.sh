@@ -2090,3 +2090,52 @@ fn f(s Shape) i32 {
 	}
 }
 ' "unknown enum variant"
+
+# Dotted `mod` blocks and dotted namespace-qualified top-level declarations
+cat > "$work_dir/dotted_ns_lib.sl" << 'EOF'
+pub mod find.stdlib {
+	pub fn base() i32 {
+		10
+	}
+}
+
+pub fn find.stdlib.bar() i32 {
+	base() + OFFSET
+}
+
+pub macro find.stdlib.add_one(x i32) i32 {
+	x + 1
+}
+
+pub struct find.stdlib.Pair {
+	pub a i32,
+	pub b i32
+}
+
+pub enum find.stdlib.Kind u8 {
+	One = 1,
+	Two = 2
+}
+
+pub const let find.stdlib.OFFSET i32 = 5;
+pub const let find.stdlib.Num type = i32;
+EOF
+
+cat > "$work_dir/dotted_ns_main.sl" << 'EOF'
+import "./dotted_ns_lib.sl";
+
+pub fn main() u8 {
+	let n find.stdlib.Num = find.stdlib.bar();
+	let p find.stdlib.Pair = .{ a = n, b = find.stdlib.add_one!(3) };
+	let k find.stdlib.Kind = .Two;
+	((p.a + p.b + (k cast i32)) cast u8)
+}
+EOF
+"$compiler" "$work_dir/dotted_ns_main.sl" --diag.color=never
+
+expect_sema_err "qualified_immut_global_assign" '
+pub let a.b.X i32 = 1;
+fn f() {
+	a.b.X = 2;
+}
+' "E_IMMUTABLE_ASSIGNMENT"

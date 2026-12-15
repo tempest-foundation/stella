@@ -215,12 +215,12 @@ pub mod parse_mod {
 					}
 				}
 			}
-			if !p.at(front.token.TokenKind.Ident) {
-				p.report_expected("global name");
+			let mut path parse_helper.DeclPath;
+			if !parse_helper.decl_path(p, "global name", false, &path) {
 				return false;
 			}
-			let name_token = p.consume();
-			let name []u8 = name_token.text;
+			let name []u8 = path.name;
+			let name_loc = path.name_loc;
 			let mut generic_params = front.aosoa.EMPTY_SPAN;
 			if is_const {
 				generic_params = parse_helper.generic_params(p);
@@ -247,14 +247,17 @@ pub mod parse_mod {
 				p.expect(front.token.TokenKind.Assign, "'='");
 				let target = p.parse_type();
 				p.expect(front.token.TokenKind.Semicolon, "';'");
-				let tb = p.aosoa.alloc_tb_decl(name, name_token.loc);
+				let tb = p.aosoa.alloc_tb_decl(name, name_loc);
 				p.aosoa.set_tb_target(tb, target);
 				p.aosoa.set_tb_is_pub(tb, is_pub);
 				p.aosoa.set_tb_attrs(tb, attrs, attr_loc);
 				p.aosoa.set_tb_generic_params(tb, generic_params);
-				let _ = body.push(
-					&p.aosoa.arena,
-					p.aosoa.alloc_top_decl(front.aosoa.TopKind.TypeBinding, tb.raw).raw
+				parse_helper.push_wrapped_decl(
+					p,
+					body,
+					&path,
+					p.aosoa.alloc_top_decl(front.aosoa.TopKind.TypeBinding, tb.raw),
+					is_pub
 				);
 				return true;
 			}
@@ -266,7 +269,7 @@ pub mod parse_mod {
 				init = p.parse_expr();
 			}
 			p.expect(front.token.TokenKind.Semicolon, "';'");
-			let gd = p.aosoa.alloc_global_decl(name, name_token.loc);
+			let gd = p.aosoa.alloc_global_decl(name, name_loc);
 			p.aosoa.set_global_ty(gd, ty);
 			p.aosoa.set_global_init(gd, init);
 			p.aosoa.set_global_flag(gd, front.aosoa.decl_flag.global.CONST, is_const);
@@ -282,7 +285,13 @@ pub mod parse_mod {
 			} else {
 				front.aosoa.TopKind.Var
 			};
-			let _ = body.push(&p.aosoa.arena, p.aosoa.alloc_top_decl(tk, gd.raw).raw);
+			parse_helper.push_wrapped_decl(
+				p,
+				body,
+				&path,
+				p.aosoa.alloc_top_decl(tk, gd.raw),
+				is_pub
+			);
 			true
 		}
 
@@ -325,12 +334,11 @@ pub mod parse_mod {
 		) bool {
 			let loc = p.peek(0).loc;
 			p.consume();
-			if !p.at(front.token.TokenKind.Ident) && !p.at(front.token.TokenKind.KwType) {
-				p.report_expected("module name");
+			let mut path parse_helper.DeclPath;
+			if !parse_helper.decl_path(p, "module name", true, &path) {
 				return false;
 			}
-			let name []u8 = p.consume().text;
-			if p.at(front.token.TokenKind.Dot) || p.at(front.token.TokenKind.Semicolon) {
+			if p.at(front.token.TokenKind.Semicolon) {
 				let p1 []u8 = "at most one file-level `mod` declaration is allowed per file, ";
 				let p2 []u8 = "and it must appear before all other declarations";
 				let mut mb [128]u8;
@@ -343,13 +351,10 @@ pub mod parse_mod {
 					mb[0..(p1.len + p2.len)],
 					.ParseUnexpectedToken
 				);
-				for !p.at(front.token.TokenKind.Semicolon) && !p.at(front.token.TokenKind.Eof) {
-					p.consume();
-				}
 				let _ = p.accept(front.token.TokenKind.Semicolon);
 				return false;
 			}
-			let md = p.aosoa.alloc_mod_decl(name, loc);
+			let md = p.aosoa.alloc_mod_decl(path.name, path.name_loc);
 			p.aosoa.set_mod_is_pub(md, is_pub);
 			p.aosoa.set_mod_attrs(md, attrs, attr_loc);
 			p.expect(front.token.TokenKind.LBrace, "'{' after mod name");
@@ -362,11 +367,13 @@ pub mod parse_mod {
 			if mbuf.len > 0 {
 				p.aosoa.set_mod_body(md, p.aosoa.push_u32_span(mbuf.data[0..mbuf.len]));
 			}
-			let _ =
-				body.push(
-					&p.aosoa.arena,
-					p.aosoa.alloc_top_decl(front.aosoa.TopKind.Mod, md.raw).raw
-				);
+			parse_helper.push_wrapped_decl(
+				p,
+				body,
+				&path,
+				p.aosoa.alloc_top_decl(front.aosoa.TopKind.Mod, md.raw),
+				is_pub
+			);
 			true
 		}
 

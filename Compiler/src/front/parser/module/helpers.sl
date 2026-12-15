@@ -95,6 +95,75 @@ pub fn starts_with_namespace_header(p *Parser) bool {
 
 /// Module-level syntax parsing helpers.
 pub mod parse_helper {
+	/// Parsed dotted declaration path (`prefix...name`).
+	pub struct DeclPath {
+		pub prefix front.aosoa.ValList<[]u8>,
+		pub prefix_locs front.aosoa.ValList<front.log.SourceLoc>,
+		pub name []u8,
+		pub name_loc front.log.SourceLoc
+	}
+
+	/// Parses a single identifier or dotted namespace-qualified declaration name.
+	pub fn decl_path(
+		p *mut Parser,
+		expected []u8,
+		allow_kw_type_leaf bool,
+		out *mut DeclPath
+	) bool {
+		out.prefix = front.aosoa.ValList<[]u8>.empty();
+		out.prefix_locs = front.aosoa.ValList<front.log.SourceLoc>.empty();
+		out.name = "";
+		out.name_loc = front.log.SourceLoc.empty();
+		let first_ok = p.at(front.token.TokenKind.Ident)
+			|| (p.at(front.token.TokenKind.KwType)
+				&& (allow_kw_type_leaf || p.peek(1).kind == front.token.TokenKind.Dot));
+		if !first_ok {
+			p.report_expected(expected);
+			return false;
+		}
+		let first = p.consume();
+		let mut cur_name []u8 = first.text;
+		let mut cur_loc = first.loc;
+		for p.accept(front.token.TokenKind.Dot) {
+			let _ = out.prefix.push(&p.aosoa.arena, cur_name);
+			let _ = out.prefix_locs.push(&p.aosoa.arena, cur_loc);
+			let next_ok = p.at(front.token.TokenKind.Ident)
+				|| (p.at(front.token.TokenKind.KwType)
+					&& (allow_kw_type_leaf || p.peek(1).kind == front.token.TokenKind.Dot));
+			if !next_ok {
+				p.report_expected(expected);
+				return false;
+			}
+			let seg = p.consume();
+			cur_name = seg.text;
+			cur_loc = seg.loc;
+		}
+		out.name = cur_name;
+		out.name_loc = cur_loc;
+		true
+	}
+
+	/// Wraps `decl` in nested `ModDecl` nodes for each prefix segment and pushes it into `body`.
+	pub fn push_wrapped_decl(
+		p *mut Parser,
+		body *mut front.aosoa.ValList<u32>,
+		path *DeclPath,
+		decl front.aosoa.TopDeclId,
+		is_pub bool
+	) {
+		let mut cur = decl;
+		let mut i = path.prefix.len;
+		for i > 0 {
+			i -= 1;
+			let md = p.aosoa.alloc_mod_decl(path.prefix.data[i], path.prefix_locs.data[i]);
+			p.aosoa.set_mod_is_pub(md, is_pub);
+			let one [1]u32 = [cur.raw];
+			p.aosoa.set_mod_body(md, p.aosoa.push_u32_span(one[..]));
+			cur = p.aosoa.alloc_top_decl(front.aosoa.TopKind.Mod, md.raw);
+		}
+		let _ = body.push(&p.aosoa.arena, cur.raw);
+	}
+
 	/// Executes `dotted_path`.
 	pub fn dotted_path(p *mut Parser, out *mut front.aosoa.SpanU32) bool {
 		if !p.at(front.token.TokenKind.Ident) {

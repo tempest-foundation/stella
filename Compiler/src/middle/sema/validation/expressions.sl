@@ -3364,44 +3364,69 @@ impl SemaContext {
 								}
 							}
 							.Index | .Member | .TupleIndex => {
-								let base = a.expr_lhs(lhs);
-								let sty ?*opaque = a.expr_sema_ty(base);
-								if sty != null {
-									let inner_u = middle.types.underlying(
-										(sty mutcast) cast *mut middle.types.StType
-									);
-									if inner_u.kind == middle.types.TypeKind.Pointer
-										&& !inner_u.is_mutable {
-										reported_immut = true;
-										front.log.report(
-											self.diag,
-											front.log.Level.Error,
-											eloc,
-											"cannot assign through immutable pointer",
-											front.log.DiagCode.ImmutableAssignment
+								if a.expr_kind(lhs) == front.aosoa.ExprKind.Member {
+									let mut chain = front.aosoa.ValList<[]u8>.empty();
+									if extract_member_chain(a, lhs, &chain) && chain.len >= 2
+										&& self.scopes.lookup(chain.data[0]) == null {
+										let qsym ?*middle.symbol.Symbol = self.lookup_qualified(
+											&chain,
+											chain.len
 										);
-									} else if inner_u.kind == middle.types.TypeKind.Slice
-										&& !inner_u.is_mutable {
-										reported_immut = true;
-										front.log.report(
-											self.diag,
-											front.log.Level.Error,
-											eloc,
-											"cannot assign through immutable slice",
-											front.log.DiagCode.ImmutableAssignment
-										);
-									} else if !middle.types.is_ty.poison(inner_u) {
-										let bk = a.expr_kind(base);
-										if bk == .Ident || bk == .Deref || bk == .Index
-											|| bk == .Member || bk == .TupleIndex {
+										chain.free_array();
+										if qsym != null && !qsym.is_mutable {
 											reported_immut = true;
 											front.log.report(
 												self.diag,
 												front.log.Level.Error,
 												eloc,
-												"cannot assign to immutable lvalue",
+												"cannot assign to immutable binding",
 												front.log.DiagCode.ImmutableAssignment
 											);
+										}
+									} else {
+										chain.free_array();
+									}
+								}
+								if !reported_immut {
+									let base = a.expr_lhs(lhs);
+									let sty ?*opaque = a.expr_sema_ty(base);
+									if sty != null {
+										let inner_u = middle.types.underlying(
+											(sty mutcast) cast *mut middle.types.StType
+										);
+										if inner_u.kind == middle.types.TypeKind.Pointer
+											&& !inner_u.is_mutable {
+											reported_immut = true;
+											front.log.report(
+												self.diag,
+												front.log.Level.Error,
+												eloc,
+												"cannot assign through immutable pointer",
+												front.log.DiagCode.ImmutableAssignment
+											);
+										} else if inner_u.kind == middle.types.TypeKind.Slice
+											&& !inner_u.is_mutable {
+											reported_immut = true;
+											front.log.report(
+												self.diag,
+												front.log.Level.Error,
+												eloc,
+												"cannot assign through immutable slice",
+												front.log.DiagCode.ImmutableAssignment
+											);
+										} else if !middle.types.is_ty.poison(inner_u) {
+											let bk = a.expr_kind(base);
+											if bk == .Ident || bk == .Deref || bk == .Index
+												|| bk == .Member || bk == .TupleIndex {
+												reported_immut = true;
+												front.log.report(
+													self.diag,
+													front.log.Level.Error,
+													eloc,
+													"cannot assign to immutable lvalue",
+													front.log.DiagCode.ImmutableAssignment
+												);
+											}
 										}
 									}
 								}

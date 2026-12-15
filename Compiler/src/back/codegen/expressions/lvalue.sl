@@ -29,6 +29,16 @@ pub mod lvalue {
 				return u.is_volatile;
 			}
 			.Member | .TupleIndex => {
+				if a.expr_kind(e) == front.aosoa.ExprKind.Member {
+					let ssym ?*opaque = a.expr_sema_sym(e);
+					if ssym != null {
+						let sym = ssym cast *middle.symbol.Symbol;
+						if sym.kind == middle.symbol.SymKind.Var
+							|| sym.kind == middle.symbol.SymKind.Const {
+							return false;
+						}
+					}
+				}
 				let lhs_ty *mut middle.types.StType = expr_type(cg, lhs, null);
 				let lu *mut middle.types.StType = middle.types.underlying(lhs_ty);
 				if lu.kind == middle.types.TypeKind.Pointer {
@@ -148,6 +158,20 @@ pub mod lvalue {
 				return empty_ll.val();
 			}
 			.Member => {
+				let ssym ?*opaque = a.expr_sema_sym(e);
+				if ssym != null {
+					let sym = ssym cast *middle.symbol.Symbol;
+					if sym.kind == middle.symbol.SymKind.Var
+						|| sym.kind == middle.symbol.SymKind.Const {
+						let glob_slot ?*mut GlobalSlot = find.global(cg, sym.mangled);
+						if glob_slot != null {
+							if out_ty != null {
+								*out_ty = glob_slot.st_ty;
+							}
+							return glob_slot.ptr;
+						}
+					}
+				}
 				let mut base_st *mut middle.types.StType = cg.sema.tx.unit_t;
 				let mut base_ptr = empty_ll.val();
 				let lhs_ty *mut middle.types.StType = expr_type(cg, lhs, null);

@@ -242,3 +242,66 @@ do
 		exit 1
 	fi
 done
+
+# 8. Dotted inline `mod` blocks and dotted namespace-qualified top-level declarations
+cat > "$work_dir/dotted_decls.sl" << 'EOF'
+pub mod find.stdlib {
+	pub fn helper() i32 {
+		1
+	}
+}
+
+pub fn find.stdlib.bar() i32 {
+	helper()
+}
+
+pub macro find.stdlib.twice(x i32) i32 {
+	x + x
+}
+
+pub struct find.stdlib.Box {
+	pub v i32
+}
+
+pub union find.stdlib.Word {
+	pub i i32,
+	pub u u32
+}
+
+pub enum find.stdlib.Tag u8 {
+	A,
+	B
+}
+
+pub trait find.stdlib.Show {
+	fn show(self *Self) i32;
+}
+
+pub const let find.stdlib.BASE i32 = 10;
+pub const let find.stdlib.Num type = i32;
+pub let find.stdlib.COUNT i32 = 2;
+EOF
+"$compiler" "$work_dir/dotted_decls.sl" --emit.aosoa > "$work_dir/dotted_decls.out"
+grep -Fq 'Mod(name=find' "$work_dir/dotted_decls.out"
+grep -Fq 'Mod(name=stdlib' "$work_dir/dotted_decls.out"
+grep -Fq 'Fn(name=bar' "$work_dir/dotted_decls.out"
+grep -Fq 'Macro(name=twice' "$work_dir/dotted_decls.out"
+grep -Fq 'Struct(name=Box' "$work_dir/dotted_decls.out"
+grep -Fq 'Union(name=Word' "$work_dir/dotted_decls.out"
+grep -Fq 'Enum(name=Tag' "$work_dir/dotted_decls.out"
+grep -Fq 'Trait(name=Show' "$work_dir/dotted_decls.out"
+grep -Fq 'TypeBinding(name=Num, target=i32)' "$work_dir/dotted_decls.out"
+
+for bad_dot in \
+	'fn a.() {}' \
+	'mod a. {}' \
+	'fn a.b.() {}' \
+	'fn f() {} mod a.b;' \
+	'mod a { mod b.c; }'
+do
+	printf '%s\n' "$bad_dot" > "$work_dir/bad_dotted_decl.sl"
+	if "$compiler" "$work_dir/bad_dotted_decl.sl" --emit.aosoa > /dev/null 2>&1; then
+		echo "expected '$bad_dot' to fail parsing" >&2
+		exit 1
+	fi
+done

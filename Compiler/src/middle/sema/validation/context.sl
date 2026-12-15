@@ -582,7 +582,27 @@ pub mod is_ty {
 				}
 				return assignable_lvalue(ctx, lhs);
 			}
-			.Member | .TupleIndex => {
+			.Member => {
+				let mut chain = front.aosoa.ValList<[]u8>.empty();
+				if extract_member_chain(ctx.aosoa, e, &chain) && chain.len >= 2
+					&& ctx.scopes.lookup(chain.data[0]) == null {
+					let qsym ?*mut middle.symbol.Symbol = ctx.lookup_qualified(&chain, chain.len);
+					chain.free_array();
+					if qsym != null {
+						return qsym.is_mutable;
+					}
+				} else {
+					chain.free_array();
+				}
+				let lhs = ctx.aosoa.expr_lhs(e);
+				let lt *mut middle.types.StType = ctx.check_expr(lhs, null);
+				let u *mut middle.types.StType = middle.types.underlying(lt);
+				if u.kind == middle.types.TypeKind.Pointer {
+					return u.is_mutable;
+				}
+				return assignable_lvalue(ctx, lhs);
+			}
+			.TupleIndex => {
 				let lhs = ctx.aosoa.expr_lhs(e);
 				let lt *mut middle.types.StType = ctx.check_expr(lhs, null);
 				let u *mut middle.types.StType = middle.types.underlying(lt);

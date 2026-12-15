@@ -106,12 +106,12 @@ pub mod parse_type {
 			is_const bool
 		) bool {
 			p.consume();
-			if !p.at(front.token.TokenKind.Ident) {
-				p.report_expected("function name");
+			let mut path parse_helper.DeclPath;
+			if !parse_helper.decl_path(p, "function name", false, &path) {
 				return false;
 			}
-			let loc = p.peek(0).loc;
-			let name []u8 = p.consume().text;
+			let loc = path.name_loc;
+			let name []u8 = path.name;
 			let fn_d = p.aosoa.alloc_fn_decl(name, loc);
 			p.aosoa.set_fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.PUB, is_pub);
 			p.aosoa.set_fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.EXPORT, is_export);
@@ -133,11 +133,13 @@ pub mod parse_type {
 			} else {
 				p.aosoa.set_fn_body(fn_d, parse_stmt.block(p));
 			}
-			let _ =
-				body.push(
-					&p.aosoa.arena,
-					p.aosoa.alloc_top_decl(front.aosoa.TopKind.Fn, fn_d.raw).raw
-				);
+			parse_helper.push_wrapped_decl(
+				p,
+				body,
+				&path,
+				p.aosoa.alloc_top_decl(front.aosoa.TopKind.Fn, fn_d.raw),
+				is_pub
+			);
 			true
 		}
 
@@ -150,23 +152,25 @@ pub mod parse_type {
 			attr_loc front.log.SourceLoc
 		) bool {
 			p.consume();
-			if !p.at(front.token.TokenKind.Ident) {
-				p.report_expected("macro name");
+			let mut path parse_helper.DeclPath;
+			if !parse_helper.decl_path(p, "macro name", false, &path) {
 				return false;
 			}
-			let loc = p.peek(0).loc;
-			let name []u8 = p.consume().text;
+			let loc = path.name_loc;
+			let name []u8 = path.name;
 			let fn_d = p.aosoa.alloc_fn_decl(name, loc);
 			p.aosoa.set_fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.MACRO, true);
 			p.aosoa.set_fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.PUB, is_pub);
 			p.aosoa.set_fn_attrs(fn_d, attrs, attr_loc);
 			parse_type.fn_signature(p, fn_d);
 			p.aosoa.set_fn_body(fn_d, parse_stmt.block(p));
-			let _ =
-				body.push(
-					&p.aosoa.arena,
-					p.aosoa.alloc_top_decl(front.aosoa.TopKind.Fn, fn_d.raw).raw
-				);
+			parse_helper.push_wrapped_decl(
+				p,
+				body,
+				&path,
+				p.aosoa.alloc_top_decl(front.aosoa.TopKind.Fn, fn_d.raw),
+				is_pub
+			);
 			true
 		}
 
@@ -179,12 +183,12 @@ pub mod parse_type {
 			attr_loc front.log.SourceLoc
 		) bool {
 			p.consume();
-			if !p.at(front.token.TokenKind.Ident) {
-				p.report_expected("struct name");
+			let mut path parse_helper.DeclPath;
+			if !parse_helper.decl_path(p, "struct name", false, &path) {
 				return false;
 			}
-			let loc = p.peek(0).loc;
-			let name []u8 = p.consume().text;
+			let loc = path.name_loc;
+			let name []u8 = path.name;
 			let st = p.aosoa.alloc_struct_decl(name, loc);
 			p.aosoa.set_struct_flag(st, front.aosoa.decl_flag.agg.PUB, is_pub);
 			p.aosoa.set_struct_attrs(st, attrs, attr_loc);
@@ -244,9 +248,12 @@ pub mod parse_type {
 					);
 				}
 			}
-			let _ = body.push(
-				&p.aosoa.arena,
-				p.aosoa.alloc_top_decl(front.aosoa.TopKind.Struct, st.raw).raw
+			parse_helper.push_wrapped_decl(
+				p,
+				body,
+				&path,
+				p.aosoa.alloc_top_decl(front.aosoa.TopKind.Struct, st.raw),
+				is_pub
 			);
 			true
 		}
@@ -260,12 +267,12 @@ pub mod parse_type {
 			attr_loc front.log.SourceLoc
 		) bool {
 			p.consume();
-			if !p.at(front.token.TokenKind.Ident) {
-				p.report_expected("union name");
+			let mut path parse_helper.DeclPath;
+			if !parse_helper.decl_path(p, "union name", false, &path) {
 				return false;
 			}
-			let loc = p.peek(0).loc;
-			let name []u8 = p.consume().text;
+			let loc = path.name_loc;
+			let name []u8 = path.name;
 			let un = p.aosoa.alloc_union_decl(name, loc);
 			p.aosoa.set_union_flag(un, front.aosoa.decl_flag.agg.PUB, is_pub);
 			p.aosoa.set_union_attrs(un, attrs, attr_loc);
@@ -301,9 +308,12 @@ pub mod parse_type {
 					p.aosoa.push_u32_span(fpbuf.data[0..fpbuf.len])
 				);
 			}
-			let _ = body.push(
-				&p.aosoa.arena,
-				p.aosoa.alloc_top_decl(front.aosoa.TopKind.Union, un.raw).raw
+			parse_helper.push_wrapped_decl(
+				p,
+				body,
+				&path,
+				p.aosoa.alloc_top_decl(front.aosoa.TopKind.Union, un.raw),
+				is_pub
 			);
 			true
 		}
@@ -317,12 +327,12 @@ pub mod parse_type {
 			attr_loc front.log.SourceLoc
 		) bool {
 			p.consume();
-			if !p.at(front.token.TokenKind.Ident) {
-				p.report_expected("enum name");
+			let mut path parse_helper.DeclPath;
+			if !parse_helper.decl_path(p, "enum name", false, &path) {
 				return false;
 			}
-			let loc = p.peek(0).loc;
-			let name []u8 = p.consume().text;
+			let loc = path.name_loc;
+			let name []u8 = path.name;
 			let en = p.aosoa.alloc_enum_decl(name, loc);
 			p.aosoa.set_enum_is_pub(en, is_pub);
 			p.aosoa.set_enum_attrs(en, attrs, attr_loc);
@@ -394,11 +404,13 @@ pub mod parse_type {
 			if mbuf.len > 0 {
 				p.aosoa.set_enum_members(en, p.aosoa.push_u32_span(mbuf.data[0..mbuf.len]));
 			}
-			let _ =
-				body.push(
-					&p.aosoa.arena,
-					p.aosoa.alloc_top_decl(front.aosoa.TopKind.Enum, en.raw).raw
-				);
+			parse_helper.push_wrapped_decl(
+				p,
+				body,
+				&path,
+				p.aosoa.alloc_top_decl(front.aosoa.TopKind.Enum, en.raw),
+				is_pub
+			);
 			true
 		}
 
@@ -411,12 +423,12 @@ pub mod parse_type {
 			attr_loc front.log.SourceLoc
 		) bool {
 			p.consume();
-			if !p.at(front.token.TokenKind.Ident) {
-				p.report_expected("trait name");
+			let mut path parse_helper.DeclPath;
+			if !parse_helper.decl_path(p, "trait name", false, &path) {
 				return false;
 			}
-			let loc = p.peek(0).loc;
-			let name []u8 = p.consume().text;
+			let loc = path.name_loc;
+			let name []u8 = path.name;
 			let tr = p.aosoa.alloc_trait_decl(name, loc);
 			p.aosoa.set_trait_is_pub(tr, is_pub);
 			p.aosoa.set_trait_attrs(tr, attrs, attr_loc);
@@ -482,9 +494,12 @@ pub mod parse_type {
 			if mbuf.len > 0 {
 				p.aosoa.set_trait_methods(tr, p.aosoa.push_u32_span(mbuf.data[0..mbuf.len]));
 			}
-			let _ = body.push(
-				&p.aosoa.arena,
-				p.aosoa.alloc_top_decl(front.aosoa.TopKind.Trait, tr.raw).raw
+			parse_helper.push_wrapped_decl(
+				p,
+				body,
+				&path,
+				p.aosoa.alloc_top_decl(front.aosoa.TopKind.Trait, tr.raw),
+				is_pub
 			);
 			true
 		}
