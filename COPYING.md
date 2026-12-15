@@ -18,10 +18,10 @@ in [`Artwork/logo/`](Artwork/logo/) to refer to the language, and in open-source
 to it, as long as you do not suggest official endorsement. Other uses as branding require
 permission.
 
-## AI-Generated Artwork
+## Optional & Fun Artwork
 
-The AI-generated images in [`Artwork/pictures/`](Artwork/pictures/) are dedicated to the public 
-domain under the Creative Commons Zero 1.0 Universal dedication (CC0-1.0) with no restrictions of 
-any kind. See [`License/CC0-1.0`](License/CC0-1.0) for the full text.
+All files in [`Artwork/fun/`](Artwork/fun/) are dedicated to the public domain under the Creative
+Commons Zero 1.0 Universal dedication (CC0-1.0) with no restrictions of any kind. See
+[`License/CC0-1.0`](License/CC0-1.0) for the full text.
 
 &copy; Tempest Foundation
