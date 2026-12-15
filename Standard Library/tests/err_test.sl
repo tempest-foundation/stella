@@ -48,8 +48,8 @@ fn make_eof() std.err.Code {
 
 mod prop {
 	pub fn opt(a std.err.Option<i32>, b std.err.Option<i32>) std.err.Option<i32> {
-		let x = std.err.try_opt!(a);
-		let y = std.err.try_opt!(b);
+		let x = a.try!();
+		let y = b.try!();
 		.Some(x + y)
 	}
 
@@ -57,13 +57,13 @@ mod prop {
 		a std.err.Result<i32, std.err.Code>,
 		b std.err.Result<i32, std.err.Code>
 	) std.err.Result<i32, std.err.Code> {
-		let x = std.err.try!(a);
-		let y = std.err.try!(b);
+		let x = a.try!();
+		let y = b.try!();
 		.Ok(x + y)
 	}
 
 	pub fn code(c std.err.Code, reached *mut bool) std.err.Code {
-		std.err.try_code!(c);
+		c.try!();
 		*reached = true;
 		.Success
 	}

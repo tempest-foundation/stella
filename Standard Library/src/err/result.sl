@@ -116,6 +116,14 @@ impl<T, E> Result<T, E> {
 			.Err(e) => f(e)
 		}
 	}
+
+	/// Propagates `Err` from `self` to the enclosing function, or yields the `Ok` value.
+	pub macro try(self Self) T {
+		match self {
+			.Ok(v) => v,
+			.Err(e) => return .Err(e)
+		}
+	}
 }
 
 impl<T> Option<T> {
@@ -136,13 +144,5 @@ impl<T> Option<T> {
 			.Some(v) => .Ok(v),
 			.None => .Err(f())
 		}
-	}
-}
-
-/// Propagates `Err` from a `Result` to the enclosing function, or yields the `Ok` value.
-pub macro try<T, E>(res std.err.Result<T, E>) T {
-	match res {
-		.Ok(v) => v,
-		.Err(e) => return .Err(e)
 	}
 }

@@ -52,7 +52,7 @@ pub export fn open(
 		&& (raw & (OpenFlags.Write cast u32)) == 0) {
 		return .Err(.InvalidArgument);
 	}
-	let handle = std.err.try!(std.os.fs.open(path, raw, permissions));
+	let handle = std.os.fs.open(path, raw, permissions).try!();
 	.Ok(.{ handle = handle })
 }
 
@@ -65,7 +65,7 @@ impl std.io.Reader for File {
 		if buffer.len == 0 {
 			return .Ok(0);
 		}
-		let count = std.err.try!(std.os.io.read(self.handle, buffer.ptr, buffer.len));
+		let count = std.os.io.read(self.handle, buffer.ptr, buffer.len).try!();
 		if count > buffer.len {
 			return .Err(.InputOutputError);
 		}
@@ -82,7 +82,7 @@ impl std.io.Writer for File {
 		if buffer.len == 0 {
 			return .Ok(0);
 		}
-		let count = std.err.try!(std.os.io.write(self.handle, buffer.ptr, buffer.len));
+		let count = std.os.io.write(self.handle, buffer.ptr, buffer.len).try!();
 		if count > buffer.len {
 			return .Err(.InputOutputError);
 		}

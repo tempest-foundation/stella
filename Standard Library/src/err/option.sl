@@ -87,12 +87,12 @@ impl<T> Option<T> {
 			.None => .None
 		}
 	}
-}
 
-/// Propagates `.None` from an `Option` to the enclosing function, or yields the `.Some` value.
-pub macro try_opt<T>(opt std.err.Option<T>) T {
-	match opt {
-		.Some(v) => v,
-		.None => return .None
+	/// Propagates `.None` from `self` to the enclosing function, or yields the `.Some` value.
+	pub macro try(self Self) T {
+		match self {
+			.Some(v) => v,
+			.None => return .None
+		}
 	}
 }

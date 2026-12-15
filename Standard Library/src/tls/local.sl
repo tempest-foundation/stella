@@ -15,7 +15,7 @@ impl<T> Local<T> {
 			.Some(f) => raw_dtor = .Some(f cast fn(*mut u8)),
 			.None => {}
 		}
-		let key = std.err.try!(Key.create(raw_dtor));
+		let key = Key.create(raw_dtor).try!();
 		.Ok(.{ key = key })
 	}
 

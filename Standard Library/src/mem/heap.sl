@@ -320,7 +320,7 @@ impl<A std.mem.Allocator> Allocator<A> {
 			.Some(v) => v,
 			.None => return .Err(.CannotAllocateMemory)
 		};
-		let raw = std.err.try!(self.backing.alloc(chunk_size, chunk_align));
+		let raw = self.backing.alloc(chunk_size, chunk_align).try!();
 		let chunk *mut Chunk = raw cast _;
 		chunk.next = self.chunks;
 		chunk.size = chunk_size;
@@ -379,7 +379,7 @@ impl<A std.mem.Allocator> std.mem.Allocator for Allocator<A> {
 			}
 		}
 
-		let block = std.err.try!(self.grow(needed_size, align));
+		let block = self.grow(needed_size, align).try!();
 		let ptr = self.try_alloc_block(block, needed_size, align);
 		if ptr == null {
 			return .Err(.CannotAllocateMemory);

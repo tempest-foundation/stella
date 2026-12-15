@@ -233,7 +233,7 @@ mod read_buffered {
 				return .Ok(count);
 			}
 		}
-		let filled = std.err.try!(fill(buf, pos, length, source, error));
+		let filled = fill(buf, pos, length, source, error).try!();
 		if filled == 0 {
 			return .Ok(0);
 		}
@@ -254,7 +254,7 @@ mod read_buffered {
 			error *mut std.err.Code
 		) std.err.Result<std.err.Option<u8>, std.err.Code> {
 			if *pos == *length {
-				let filled = std.err.try!(fill(buf, pos, length, source, error));
+				let filled = fill(buf, pos, length, source, error).try!();
 				if filled == 0 {
 					return .Ok(.None);
 				}
@@ -270,7 +270,7 @@ mod read_buffered {
 			error *mut std.err.Code
 		) std.err.Result<std.err.Option<u8>, std.err.Code> {
 			if *pos == *length {
-				let filled = std.err.try!(fill(buf, pos, length, source, error));
+				let filled = fill(buf, pos, length, source, error).try!();
 				if filled == 0 {
 					return .Ok(.None);
 				}
@@ -294,7 +294,7 @@ mod read_buffered {
 			let mut written usize = 0;
 			let mut any_read bool = false;
 			for {
-				match std.err.try!(byte.read(buf, pos, length, source, error)) {
+				match byte.read(buf, pos, length, source, error).try!() {
 					.None => {
 						if !any_read {
 							return .Ok(.None);
@@ -325,7 +325,7 @@ mod read_buffered {
 			error *mut std.err.Code,
 			out []mut u8
 		) std.err.Result<std.err.Option<usize>, std.err.Code> {
-			match std.err.try!(until(buf, pos, length, source, error, '\n', out)) {
+			match until(buf, pos, length, source, error, '\n', out).try!() {
 				.None => .Ok(.None),
 				.Some(mut n) => {
 					if n > 0 && out[n - 1] == '\r' {

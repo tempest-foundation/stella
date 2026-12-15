@@ -30,7 +30,7 @@ pub trait Allocator {
 		size usize,
 		align usize
 	) std.err.Result<*mut u8, std.err.Code> {
-		let p = std.err.try!(self.alloc(size, align));
+		let p = self.alloc(size, align).try!();
 		set(p cast _, 0, size);
 		.Ok(p)
 	}
@@ -339,7 +339,7 @@ pub mod alloc {
 			return .Err(.CannotAllocateMemory);
 		}
 		let total = count * elem_size;
-		let p = std.err.try!(allocator.alloc(total, @of.align(T)));
+		let p = allocator.alloc(total, @of.align(T)).try!();
 		.Ok((p cast [*]mut T)[0..count])
 	}
 
@@ -360,7 +360,7 @@ pub mod alloc {
 			return .Err(.CannotAllocateMemory);
 		}
 		let total = count * elem_size;
-		let p = std.err.try!(allocator.alloc_zeroed(total, @of.align(T)));
+		let p = allocator.alloc_zeroed(total, @of.align(T)).try!();
 		.Ok((p cast [*]mut T)[0..count])
 	}
 }
@@ -385,7 +385,7 @@ pub fn realloc<A Allocator>(
 	if allocator.resize(ptr, old_size, new_size, align) {
 		return .Ok(ptr);
 	}
-	let new_ptr = std.err.try!(allocator.alloc(new_size, align));
+	let new_ptr = allocator.alloc(new_size, align).try!();
 	let n = if old_size < new_size { old_size } else { new_size };
 	copy(new_ptr cast _, ptr cast _, n);
 	allocator.free(ptr, old_size, align);
@@ -396,7 +396,7 @@ pub fn realloc<A Allocator>(
 pub fn create<T, A Allocator>(allocator *mut A) std.err.Result<*mut T, std.err.Code> {
 	let raw_size = @of.size(T);
 	let alloc_size = if raw_size == 0 { 1 } else { raw_size };
-	let p = std.err.try!(allocator.alloc(alloc_size, @of.align(T)));
+	let p = allocator.alloc(alloc_size, @of.align(T)).try!();
 	.Ok(p cast _)
 }
 
@@ -421,7 +421,7 @@ pub fn dupe<T, A Allocator>(
 	allocator *mut A,
 	src []T
 ) std.err.Result<[]mut T, std.err.Code> {
-	let dst = std.err.try!(alloc.slice_with<T, A>(allocator, src.len));
+	let dst = alloc.slice_with<T, A>(allocator, src.len).try!();
 	let elem_size = @of.size(T);
 	if src.len > 0 && elem_size > 0 {
 		copy(dst.ptr cast _, src.ptr cast _, src.len * elem_size);

@@ -81,7 +81,7 @@ pub fn to<A std.mem.Allocator>(alloc *mut A, s []u8) std.err.Result<[*]mut u8, s
 	if std.str.find.byte.index(s, 0).is_some() {
 		return .Err(.InvalidArgument);
 	}
-	let raw = std.err.try!(alloc.alloc(s.len + 1, 1));
+	let raw = alloc.alloc(s.len + 1, 1).try!();
 	let buf [*]mut u8 = raw cast _;
 	if s.len > 0 {
 		std.mem.copy(buf, s.ptr, s.len);
