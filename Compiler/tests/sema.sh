@@ -1806,3 +1806,37 @@ pub fn main() u8 {
 	s.foo() cast u8
 }
 ' "ambiguous method"
+
+expect_sema_err "unused_non_unit_if_no_else" '
+fn f(c bool) i32 {
+	if c {
+		42
+	}
+	0
+}
+' "unused non-unit expression"
+
+expect_sema_err "unused_non_unit_if_else_stmt" '
+fn f(c bool) i32 {
+	if c { 1 } else { 2 }
+	0
+}
+' "unused non-unit expression"
+
+expect_sema_err "unused_non_unit_for_body" '
+fn f() i32 {
+	for let mut i i32 = 0; i < 3; i += 1 {
+		i + 1
+	}
+	0
+}
+' "unused non-unit expression"
+
+expect_sema_err "unused_non_unit_nested_if_missing_return" '
+fn f(a bool, b bool) i32 {
+	if a {
+		if b { -1 } else { 1 }
+	}
+	0
+}
+' "unused non-unit expression"

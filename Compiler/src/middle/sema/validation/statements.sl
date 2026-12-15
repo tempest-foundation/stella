@@ -840,9 +840,40 @@ impl SemaContext {
 				}
 				let tail = a.stmt_tail_expr(s);
 				if tail.is_valid() {
-					let _ = self.check_expr(tail, null);
+					let tail_ty *mut middle.types.StType = self.check_expr(tail, null);
 					if s.raw != self.suppress_tail_discard_stmt {
-						self.check_discarded_expr(tail);
+						let tail_u *mut middle.types.StType = middle.types.underlying(tail_ty);
+						if a.expr_kind(tail) != front.aosoa.ExprKind.Assign
+							&& !middle.types.is_ty.poison(tail_ty)
+							&& !middle.types.is_ty.unit(tail_u)
+							&& tail_u.kind != middle.types.TypeKind.Never {
+							let mut tb [64]u8;
+							let tstr []u8 = middle.types.format(tail_ty, &tb[0], 64);
+							let mut mb [200]u8;
+							let mut mp usize = 0;
+							put.buf.str(
+								&mb[0],
+								&mp,
+								200,
+								"unused non-unit expression of type `"
+							);
+							put.buf.str(&mb[0], &mp, 200, tstr);
+							put.buf.str(
+								&mb[0],
+								&mp,
+								200,
+								"` in statement block; add `return` or `;`"
+							);
+							front.log.report(
+								self.diag,
+								front.log.Level.Error,
+								a.expr_loc(tail),
+								mb[0..mp],
+								front.log.DiagCode.TypeMismatch
+							);
+						} else {
+							self.check_discarded_expr(tail);
+						}
 					}
 				}
 				null_narrowings.restore(&exit_narrows);
