@@ -24,6 +24,8 @@ pub struct Parser {
 	pub parsing_generic_arg bool,
 	/// Nesting depth of generic argument lists.
 	pub generic_arg_nesting u32,
+	/// True when a `>>` token was split to close an inner generic list and one `>` remains.
+	pub pending_gt bool,
 	/// Whether struct literal syntax is currently allowed.
 	pub allow_struct_init bool,
 	/// Whether the parser is currently inside a `match` pattern.
@@ -59,6 +61,7 @@ impl Parser {
 			seen_non_import = false,
 			parsing_generic_arg = false,
 			generic_arg_nesting = 0,
+			pending_gt = false,
 			allow_struct_init = true,
 			in_match_pattern = false,
 			expand_body = false,

@@ -124,7 +124,7 @@ pub mod parse_helper {
 		p.consume();
 		let mut gp_buf front.aosoa.ValList<u32>;
 		gp_buf.init();
-		for !p.at_binop(front.token.Op.Gt) && !p.at(front.token.TokenKind.Eof) {
+		for !p.at_gt_close() && !p.at(front.token.TokenKind.Eof) {
 			let loc = p.peek(0).loc;
 			let mut kind = front.aosoa.GenericParamKind.Type;
 			let mut name []u8 = "";
@@ -148,7 +148,7 @@ pub mod parse_helper {
 					p.report_expected("generic parameter name");
 					break;
 				}
-				if !p.at(front.token.TokenKind.Comma) && !p.at_binop(front.token.Op.Gt) {
+				if !p.at(front.token.TokenKind.Comma) && !p.at_gt_close() {
 					for {
 						let mloc = p.peek(0).loc;
 						if p.at(front.token.TokenKind.Ident) && std.str.eq(p.peek(0).text, "i") {
@@ -229,13 +229,11 @@ pub mod parse_helper {
 				);
 			}
 			let _ = gp_buf.push(&p.aosoa.arena, gpid.raw);
-			if !p.at_binop(front.token.Op.Gt) {
+			if !p.at_gt_close() {
 				p.expect(front.token.TokenKind.Comma, "',' or '>' in generic parameters");
 			}
 		}
-		if p.at_binop(front.token.Op.Gt) {
-			p.consume();
-		} else {
+		if !p.consume_gt_close() {
 			p.report_expected("'>' closing generic parameters");
 		}
 		p.aosoa.push_u32_span(gp_buf.data[0..gp_buf.len])

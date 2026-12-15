@@ -518,6 +518,29 @@ impl Parser {
 		self.generic_call_suffix_at(0)
 	}
 
+	/// Returns true when the current token can close a generic `<...>` list (`>` or `>>`).
+	pub fn at_gt_close(self *Parser) bool {
+		self.pending_gt || self.at_binop(front.token.Op.Gt) || self.at_binop(front.token.Op.Shr)
+	}
+
+	/// Consumes one `>` closing a generic `<...>` list, splitting `>>` via `pending_gt`.
+	pub fn consume_gt_close(self *mut Parser) bool {
+		if self.pending_gt {
+			self.pending_gt = false;
+			return true;
+		}
+		if self.at_binop(front.token.Op.Gt) {
+			self.consume();
+			return true;
+		}
+		if self.at_binop(front.token.Op.Shr) {
+			self.consume();
+			self.pending_gt = true;
+			return true;
+		}
+		false
+	}
+
 	/// Parses `<...>` generic arguments into a `SpanU32` of `GenericArgId`s.
 	pub fn parse_generic_args(self *mut Parser) front.aosoa.SpanU32 {
 		if !self.at_binop(front.token.Op.Lt) {
@@ -531,7 +554,7 @@ impl Parser {
 
 		let mut gbuf front.aosoa.ValList<u32>;
 		gbuf.init();
-		for !self.at_binop(front.token.Op.Gt) && !self.at(front.token.TokenKind.Eof) {
+		for !self.at_gt_close() && !self.at(front.token.TokenKind.Eof) {
 			let loc = self.peek(0).loc;
 			let mut kind = front.aosoa.GenericArgKind.Type;
 			let mut ty front.aosoa.TypeRefId = front.aosoa.null_id.TYPEREF;
@@ -545,13 +568,11 @@ impl Parser {
 			}
 			let gid = self.aosoa.alloc_generic_arg(kind, ty, val, loc);
 			let _ = gbuf.push(&self.aosoa.arena, gid.raw);
-			if !self.at_binop(front.token.Op.Gt) {
+			if !self.at_gt_close() {
 				self.expect(front.token.TokenKind.Comma, "',' or '>' in generic arguments");
 			}
 		}
-		if self.at_binop(front.token.Op.Gt) {
-			self.consume();
-		} else {
+		if !self.consume_gt_close() {
 			self.report_expected("'>' closing generic arguments");
 		}
 		self.parsing_generic_arg = prev_parsing;

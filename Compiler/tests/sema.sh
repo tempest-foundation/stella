@@ -1840,3 +1840,89 @@ fn f(a bool, b bool) i32 {
 	0
 }
 ' "unused non-unit expression"
+
+expect_sema_err "generic_trait_arity_missing" '
+trait Rng<T u> { fn next(g *mut Self) T; }
+struct S { v u32 }
+impl Rng for S { fn next(g *mut Self) u32 { g.v } }
+' "expects 1 generic argument(s), got 0"
+
+expect_sema_err "generic_trait_arity_extra" '
+trait Rng<T u> { fn next(g *mut Self) T; }
+struct S { v u32 }
+impl Rng<u32, u64> for S { fn next(g *mut Self) u32 { g.v } }
+' "expects 1 generic argument(s), got 2"
+
+expect_sema_err "generic_trait_constraint_violation" '
+trait Rng<T u> { fn next(g *mut Self) T; }
+struct S { v f32 }
+impl Rng<f32> for S { fn next(g *mut Self) f32 { g.v } }
+' "does not satisfy"
+
+expect_sema_err "generic_trait_dup_concrete" '
+trait Rng<T u> { fn next(g *mut Self) T; }
+struct S { v u32 }
+impl Rng<u32> for S { fn next(g *mut Self) u32 { g.v } }
+impl Rng<u32> for S { fn next(g *mut Self) u32 { g.v + 1 } }
+' "overlapping implementation of trait"
+
+expect_sema_err "generic_trait_overlap_gen_then_conc" '
+trait Marker { fn m(s *Self) u32; }
+trait Rng<T> { fn next(g *mut Self) T; }
+struct Box<T> { v T }
+struct Elem { x u32 }
+impl<T Marker> Rng<T> for Box<T> { fn next(g *mut Self) T { g.v } }
+impl Rng<Elem> for Box<Elem> { fn next(g *mut Self) Elem { g.v } }
+impl Marker for Elem { fn m(s *Self) u32 { s.x } }
+' "overlapping implementation of trait"
+
+expect_sema_err "generic_trait_overlap_conc_then_gen" '
+trait Marker { fn m(s *Self) u32; }
+trait Rng<T> { fn next(g *mut Self) T; }
+struct Box<T> { v T }
+struct Elem { x u32 }
+impl Rng<Elem> for Box<Elem> { fn next(g *mut Self) Elem { g.v } }
+impl<T Marker> Rng<T> for Box<T> { fn next(g *mut Self) T { g.v } }
+impl Marker for Elem { fn m(s *Self) u32 { s.x } }
+' "overlapping implementation of trait"
+
+expect_sema_err "generic_trait_overlap_gen_vs_gen" '
+trait Rng<T> { fn next(g *mut Self) T; }
+struct Box<T> { v T }
+impl<T> Rng<u32> for Box<T> { fn next(g *mut Self) u32 { 0 } }
+impl<U> Rng<U> for Box<U> { fn next(g *mut Self) U { g.v } }
+' "overlapping implementation of trait"
+
+expect_sema_err "generic_trait_unsatisfied_bound" '
+trait Rng<T u> { fn next(g *mut Self) T; }
+struct S { v u32 }
+impl Rng<u32> for S { fn next(g *mut Self) u32 { g.v } }
+fn take64<R Rng<u64>>(r *mut R) u64 { r.next() }
+pub fn main() u8 {
+	let mut s S = .{ v = 1 };
+	take64(&s) cast u8
+}
+' "does not implement trait"
+
+expect_sema_err "generic_trait_ambig_bound_infer" '
+trait Rng<T u> { fn next(g *mut Self) T; }
+struct Dual { v32 u32, v64 u64 }
+impl Rng<u32> for Dual { fn next(g *mut Self) u32 { g.v32 } }
+impl Rng<u64> for Dual { fn next(g *mut Self) u64 { g.v64 } }
+fn draw<T u, R Rng<T>>(r *mut R) T { r.next() }
+pub fn main() u8 {
+	let mut d Dual = .{ v32 = 1, v64 = 2 };
+	draw(&d) cast u8
+}
+' "ambiguous generic argument"
+
+expect_sema_err "generic_trait_ambig_method_call" '
+trait Rng<T u> { fn next(g *mut Self) T; }
+struct Dual { v32 u32, v64 u64 }
+impl Rng<u32> for Dual { fn next(g *mut Self) u32 { g.v32 } }
+impl Rng<u64> for Dual { fn next(g *mut Self) u64 { g.v64 } }
+pub fn main() u8 {
+	let mut d Dual = .{ v32 = 1, v64 = 2 };
+	d.next() cast u8
+}
+' "ambiguous method"

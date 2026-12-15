@@ -45,7 +45,11 @@ pub struct ImplMethodEntry {
 	/// True for inherent `impl` methods; false for trait `impl` methods.
 	pub is_inherent bool,
 	/// Trait name when `is_inherent` is false; empty otherwise.
-	pub trait_name []u8
+	pub trait_name []u8,
+	/// Resolved trait generic arguments for generic trait impls.
+	pub trait_args front.aosoa.PtrList<middle.types.StType>,
+	/// Generic parameters declared on the trait (for default method/macro substitution).
+	pub trait_gparams front.aosoa.SpanU32
 }
 
 /// Represents a generic method registered on a concrete `impl` block (inherent or trait).
@@ -63,7 +67,9 @@ pub struct GenericMethodEntry {
 	/// True for inherent `impl` methods; false for trait `impl` methods.
 	pub is_inherent bool,
 	/// Trait name when `is_inherent` is false; empty otherwise.
-	pub trait_name []u8
+	pub trait_name []u8,
+	/// Resolved trait generic arguments for generic trait impls.
+	pub trait_args front.aosoa.PtrList<middle.types.StType>
 }
 
 /// Result of looking up a method or macro on a type, including trait ambiguity info.
@@ -159,7 +165,9 @@ pub struct TraitImplEntry {
 	/// Stores the `trait_name` field (trait name).
 	pub trait_name []u8,
 	/// Stores the `target_ty` field (target ty).
-	pub target_ty *mut middle.types.StType
+	pub target_ty *mut middle.types.StType,
+	/// Resolved generic arguments supplied to the trait in `impl Trait<Args> for Type`.
+	pub trait_args front.aosoa.PtrList<middle.types.StType>
 }
 
 /// Represents the `ImplConstEntry` data structure.
@@ -291,7 +299,13 @@ pub struct SemaContext {
 	/// Whether the current function being checked is `const fn`.
 	pub in_const_fn bool,
 	/// Entry module of the compilation unit (module 0).
-	pub entry_mod ?*front.aosoa.Module
+	pub entry_mod ?*front.aosoa.Module,
+	/// Trait name active while checking a trait impl or default method body.
+	pub current_trait_name []u8,
+	/// Trait generic arguments active while checking a trait impl or default method body.
+	pub current_trait_args front.aosoa.PtrList<middle.types.StType>,
+	/// Generic parameter span of the function body currently being checked/monomorphized.
+	pub active_fn_gparams front.aosoa.SpanU32
 }
 
 impl SemaContext {
@@ -367,7 +381,10 @@ impl SemaContext {
 			checking_loop = front.aosoa.null_id.STMT,
 			expansion_depth = 0,
 			expansion_iterations = 0,
-			entry_mod = null
+			entry_mod = null,
+			current_trait_name = "",
+			current_trait_args = front.aosoa.PtrList<middle.types.StType>.empty(),
+			active_fn_gparams = front.aosoa.EMPTY_SPAN
 		}
 	}
 }

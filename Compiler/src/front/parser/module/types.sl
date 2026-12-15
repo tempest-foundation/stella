@@ -420,7 +420,7 @@ pub mod parse_type {
 			let tr = p.aosoa.alloc_trait_decl(name, loc);
 			p.aosoa.set_trait_is_pub(tr, is_pub);
 			p.aosoa.set_trait_attrs(tr, attrs, attr_loc);
-			let _tr_gparams = parse_helper.generic_params(p);
+			p.aosoa.set_trait_generic_params(tr, parse_helper.generic_params(p));
 			p.expect(front.token.TokenKind.LBrace, "'{' after trait name");
 			let mut mbuf front.aosoa.ValList<u32>;
 			mbuf.init();

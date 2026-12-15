@@ -110,7 +110,9 @@ impl SemaContext {
 			generic_params = front.aosoa.EMPTY_SPAN,
 			in_entry_mod = !self.in_imported_mod,
 			is_inherent = is_inherent,
-			trait_name = trait_name
+			trait_name = trait_name,
+			trait_args = front.aosoa.PtrList<middle.types.StType>.empty(),
+			trait_gparams = front.aosoa.EMPTY_SPAN
 		};
 		if !self.impl_methods.push(&self.aosoa.arena, entry) {
 			return null;
@@ -522,6 +524,196 @@ fn generic_fn_inst_core(
 					resolved.data[gi] = self.unify_inferred(resolved.data[gi], inferred);
 				}
 			}
+		}
+		// Pass 2: infer unresolved generic params from trait bounds on resolved params
+		// (e.g., `<T u, R Rng<T>>` where only `R` appears in argument types).
+		let mut progressed = true;
+		for progressed {
+			progressed = false;
+			for let mut gi usize = 0; gi < gp_len; gi += 1 {
+				let gp front.aosoa.GenericParamId = .{ raw = a.span_get(gparams, gi) };
+				if a.gparam_kind(gp) == .Const
+					|| !middle.types.contains_inferred(resolved.data[gi]) {
+					continue;
+				}
+				let gname []u8 = a.gparam_name(gp);
+				let mut cand_ty ?*mut middle.types.StType = null;
+				let mut ambig = false;
+				let mut ambig_trait []u8 = "";
+				for let mut ri usize = 0; ri < gp_len && !ambig; ri += 1 {
+					let rgp front.aosoa.GenericParamId = .{ raw = a.span_get(gparams, ri) };
+					if a.gparam_kind(rgp) == .Const
+						|| middle.types.contains_inferred(resolved.data[ri])
+						|| middle.types.is_ty.poison(resolved.data[ri]) {
+						continue;
+					}
+					let ru *mut middle.types.StType = middle.types.underlying(resolved.data[ri]);
+					let rtbs = a.gparam_trait_bounds(rgp);
+					for let mut bi usize = 0; bi < (rtbs.len cast usize) && !ambig; bi += 1 {
+						let btr front.aosoa.TypeRefId = .{ raw = a.span_get(rtbs, bi) };
+						if btr.is_null() {
+							continue;
+						}
+						let bga = a.typeref_generic_args(btr);
+						if bga.len == 0 {
+							continue;
+						}
+						let mut pos isize = -1;
+						for let mut k usize = 0; k < (bga.len cast usize); k += 1 {
+							let ga front.aosoa.GenericArgId = .{ raw = a.span_get(bga, k) };
+							let atr = a.garg_ty(ga);
+							if atr.is_valid() && a.typeref_kind(atr) == .Named
+								&& a.typeref_path(atr).len == 1 {
+								let nm []u8 = a.str(.{
+									raw = a.span_get(a.typeref_path(atr), 0)
+								});
+								if std.str.eq(nm, gname) {
+									pos = k cast isize;
+									break;
+								}
+							}
+						}
+						if pos < 0 {
+							continue;
+						}
+						let bp = a.typeref_path(btr);
+						if bp.len == 0 {
+							continue;
+						}
+						let bname []u8 = a.str(.{ raw = a.span_get(bp, (bp.len - 1) cast usize) });
+						if ru.kind == .TypeParam && ru.generic_param_id != 0 {
+							let src_tbs = a.gparam_trait_bounds(.{ raw = ru.generic_param_id });
+							for let mut sb usize = 0; sb < (src_tbs.len cast usize); sb += 1 {
+								let str_tr front.aosoa.TypeRefId = .{
+									raw = a.span_get(src_tbs, sb)
+								};
+								let sp = a.typeref_path(str_tr);
+								if sp.len > 0 && std.str.eq(
+									a.str(.{ raw = a.span_get(sp, (sp.len - 1) cast usize) }),
+									bname
+								) {
+									let mut sargs = self.resolve_typeref_gargs(str_tr);
+									if (pos cast usize) < sargs.len {
+										let ct = sargs.data[pos cast usize];
+										if middle.sema.generics.type_set_constraint.matches(
+											a,
+											gp,
+											ct
+										) {
+											if cand_ty == null {
+												cand_ty = ct;
+											} else if !middle.types.eq(cand_ty, ct) {
+												ambig = true;
+												ambig_trait = bname;
+											}
+										}
+									}
+									sargs.free_array();
+								}
+							}
+						} else {
+							for let mut ti usize = 0; ti < self.trait_impls.len; ti += 1 {
+								let te = self.trait_impls.data[ti];
+								if std.str.eq(te.trait_name, bname)
+									&& middle.types.eq(te.target_ty, ru)
+									&& (pos cast usize) < te.trait_args.len {
+									let ct = te.trait_args.data[pos cast usize];
+									if middle.sema.generics.type_set_constraint.matches(
+										a,
+										gp,
+										ct
+									) {
+										if cand_ty == null {
+											cand_ty = ct;
+										} else if !middle.types.eq(cand_ty, ct) {
+											ambig = true;
+											ambig_trait = bname;
+										}
+									}
+								}
+							}
+							if ru.generic_origin_name.len > 0 {
+								for let mut gii usize = 0; gii < self.generic_impls.len; gii += 1 {
+									let ge = self.generic_impls.data[gii];
+									let imp = ge.imp;
+									if imp.is_valid() && !a.impl_is_inherent(imp)
+										&& std.str.eq(a.impl_trait_name(imp), bname)
+										&& self.generic_impl_matches_type(&ge, ru) {
+										let igps = self.impl_eff_gparams(imp);
+										let gcnt usize = if (igps.len cast usize)
+											< ru.generic_args.len {
+											igps.len cast usize
+										} else {
+											ru.generic_args.len
+										};
+										let prev_s = self.generic_subst.len;
+										for let mut gk usize = 0; gk < gcnt; gk += 1 {
+											let gpk front.aosoa.GenericParamId = .{
+												raw = a.span_get(igps, gk)
+											};
+											let _ = self.generic_subst.push(
+												&self.aosoa.arena,
+												make_type_subst(
+													a.gparam_name(gpk),
+													ru.generic_args.data[gk]
+												)
+											);
+										}
+										let mut itargs = self.resolve_typeref_gargs(
+											a.impl_trait_type(imp)
+										);
+										self.generic_subst.len = prev_s;
+										if (pos cast usize) < itargs.len {
+											let ct = itargs.data[pos cast usize];
+											if middle.sema.generics.type_set_constraint.matches(
+												a,
+												gp,
+												ct
+											) {
+												if cand_ty == null {
+													cand_ty = ct;
+												} else if !middle.types.eq(cand_ty, ct) {
+													ambig = true;
+													ambig_trait = bname;
+												}
+											}
+										}
+										itargs.free_array();
+									}
+								}
+							}
+						}
+					}
+				}
+				if ambig {
+					let mut mb [200]u8;
+					let mut mp usize = 0;
+					put.buf.str(&mb[0], &mp, 200, "ambiguous generic argument `");
+					put.buf.str(&mb[0], &mp, 200, gname);
+					put.buf.str(&mb[0], &mp, 200, "` inferred from trait bound `");
+					put.buf.str(&mb[0], &mp, 200, ambig_trait);
+					put.buf.str(&mb[0], &mp, 200, "`; specify explicitly (e.g. `");
+					put.buf.str(&mb[0], &mp, 200, fname);
+					put.buf.str(&mb[0], &mp, 200, "<...>(...)`)");
+					front.log.report(
+						self.diag,
+						front.log.Level.Error,
+						fn_loc,
+						mb[0..mp],
+						front.log.DiagCode.InvalidCall
+					);
+					resolved.data[gi] = self.tx.poison_t;
+				} else if cand_ty != null {
+					resolved.data[gi] = cand_ty;
+					progressed = true;
+				}
+			}
+		}
+		for let mut gi usize = 0; gi < gp_len; gi += 1 {
+			let gp front.aosoa.GenericParamId = .{ raw = a.span_get(gparams, gi) };
+			if a.gparam_kind(gp) == .Const {
+				continue;
+			}
 			if middle.types.contains_inferred(resolved.data[gi]) {
 				if explicit_gargs.len > 0 && gi < (explicit_gargs.len cast usize) {
 					front.log.report(
@@ -607,6 +799,20 @@ fn generic_fn_inst_core(
 			let _ = self.generic_subst.push(&self.aosoa.arena, ge);
 			continue;
 		}
+		let ge middle.sema.generics.GenericSubstEntry = .{
+			name = a.gparam_name(gp),
+			is_const = false,
+			ty = resolved.data[i],
+			const_val = 0,
+			gp_id = 0
+		};
+		let _ = self.generic_subst.push(&self.aosoa.arena, ge);
+	}
+	for let mut i usize = 0; i < count; i += 1 {
+		let gp front.aosoa.GenericParamId = .{ raw = a.span_get(gparams, i) };
+		if a.gparam_kind(gp) == front.aosoa.GenericParamKind.Const {
+			continue;
+		}
 		let _ = middle.sema.generics.type_set_constraint.check(
 			self.diag,
 			a,
@@ -642,15 +848,6 @@ fn generic_fn_inst_core(
 				self.check_trait_bounds(gp, resolved.data[i], call_span);
 			}
 		}
-
-		let ge middle.sema.generics.GenericSubstEntry = .{
-			name = a.gparam_name(gp),
-			is_const = false,
-			ty = resolved.data[i],
-			const_val = 0,
-			gp_id = 0
-		};
-		let _ = self.generic_subst.push(&self.aosoa.arena, ge);
 	}
 
 	let mut ptypes front.aosoa.PtrList<middle.types.StType> =
@@ -791,6 +988,8 @@ fn generic_fn_inst_core(
 		let prev_in_yield = self.in_yield_scope;
 		let prev_yield ?*mut middle.types.StType = self.current_yield_ty;
 		let prev_yield_inf ?*mut middle.types.StType = self.yield_inferred_ty;
+		let prev_fn_gparams = self.active_fn_gparams;
+		self.active_fn_gparams = a.fn_generic_params(fn_d);
 		let is_cfn = a.fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.CONST);
 		self.in_fn_scope = true;
 		self.in_const_fn = is_cfn;
@@ -846,6 +1045,7 @@ fn generic_fn_inst_core(
 		self.in_yield_scope = prev_in_yield;
 		self.current_yield_ty = prev_yield;
 		self.yield_inferred_ty = prev_yield_inf;
+		self.active_fn_gparams = prev_fn_gparams;
 		self.scopes.leave();
 		self.scopes.scopes.free_array();
 		self.scopes.scopes = saved_scopes;
@@ -911,6 +1111,19 @@ impl SemaContext {
 					let _ = self.generic_subst.push(
 						&self.aosoa.arena,
 						make_type_subst(a.gparam_name(gp), entry.target_ty.generic_args.data[k])
+					);
+				}
+				let tgps = entry.trait_gparams;
+				let tcnt usize = if (tgps.len cast usize) < entry.trait_args.len {
+					tgps.len cast usize
+				} else {
+					entry.trait_args.len
+				};
+				for let mut k usize = 0; k < tcnt; k += 1 {
+					let gp front.aosoa.GenericParamId = .{ raw = a.span_get(tgps, k) };
+					let _ = self.generic_subst.push(
+						&self.aosoa.arena,
+						make_type_subst(a.gparam_name(gp), entry.trait_args.data[k])
 					);
 				}
 				break;
@@ -1196,6 +1409,8 @@ impl SemaContext {
 		let prev_yield ?*mut middle.types.StType = self.current_yield_ty;
 		let prev_yield_inf ?*mut middle.types.StType = self.yield_inferred_ty;
 		let prev_imp = self.in_imported_mod;
+		let prev_fn_gparams = self.active_fn_gparams;
+		self.active_fn_gparams = a.fn_generic_params(fn_decl);
 		let is_cfn = a.fn_flag(fn_decl, front.aosoa.decl_flag.fn_decl.CONST);
 		self.in_fn_scope = true;
 		self.in_const_fn = is_cfn;
@@ -1262,6 +1477,7 @@ impl SemaContext {
 		self.in_yield_scope = prev_in_yield;
 		self.current_yield_ty = prev_yield;
 		self.yield_inferred_ty = prev_yield_inf;
+		self.active_fn_gparams = prev_fn_gparams;
 		self.scopes.leave();
 	}
 }

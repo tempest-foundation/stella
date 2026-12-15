@@ -262,7 +262,13 @@ pub fn emit_module(cg *mut back.codegen.expressions.CodegenState, m *front.aosoa
 					}
 				}
 				let prev_self ?*mut middle.types.StType = cg.sema.current_self_ty;
+				let prev_tname []u8 = cg.sema.current_trait_name;
+				let prev_targs = cg.sema.current_trait_args;
 				cg.sema.current_self_ty = entry.target_ty;
+				if !entry.is_inherent && entry.trait_name.len > 0 {
+					cg.sema.current_trait_name = entry.trait_name;
+					cg.sema.current_trait_args = entry.trait_args;
+				}
 				let prev_subst = cg.sema.generic_subst.len;
 				if entry.generic_params.len > 0 && entry.target_ty.generic_args.len > 0 {
 					let gcount usize = if (entry.generic_params.len cast usize)
@@ -279,6 +285,27 @@ pub fn emit_module(cg *mut back.codegen.expressions.CodegenState, m *front.aosoa
 							name = a.gparam_name(gp),
 							is_const = false,
 							ty = entry.target_ty.generic_args.data[gi],
+							const_val = 0,
+							gp_id = 0
+						};
+						let _ = cg.sema.generic_subst.push(&cg.sema.aosoa.arena, ge);
+					}
+				}
+				if entry.trait_gparams.len > 0 && entry.trait_args.len > 0 {
+					let tcount usize = if (entry.trait_gparams.len cast usize)
+						< entry.trait_args.len {
+						entry.trait_gparams.len cast usize
+					} else {
+						entry.trait_args.len
+					};
+					for let mut gi usize = 0; gi < tcount; gi += 1 {
+						let gp front.aosoa.GenericParamId = .{
+							raw = a.span_get(entry.trait_gparams, gi)
+						};
+						let ge middle.sema.generics.GenericSubstEntry = .{
+							name = a.gparam_name(gp),
+							is_const = false,
+							ty = entry.trait_args.data[gi],
 							const_val = 0,
 							gp_id = 0
 						};
@@ -366,9 +393,10 @@ pub fn emit_module(cg *mut back.codegen.expressions.CodegenState, m *front.aosoa
 				cg.locals.len = 0;
 				cg.defers.len = 0;
 				cg.scope_depth = 0;
+				cg.sema.current_trait_name = prev_tname;
+				cg.sema.current_trait_args = prev_targs;
 				cg.sema.current_self_ty = prev_self;
 				cg.sema.generic_subst.len = prev_subst;
-				cg.sema.current_self_ty = prev_self;
 			}
 			cg.sema.current_mod_path = prev_mod;
 		}

@@ -4000,6 +4000,21 @@ impl SemaContext {
 						let trait_hit []u8 = self.resolve_trait_chain(&chain, chain.len - 1);
 						if trait_hit.len > 0 && arg_len >= 1 {
 							let mname []u8 = chain.data[chain.len - 1];
+							let trait_lhs_e = a.expr_lhs(lhs);
+							let tr_gargs_sp = a.expr_generic_args(trait_lhs_e);
+							let mut tr_gargs = front.aosoa.PtrList<middle.types.StType>.empty();
+							for let mut gi usize = 0; gi < (tr_gargs_sp.len cast usize); gi += 1 {
+								let ga front.aosoa.GenericArgId = .{
+									raw = a.span_get(tr_gargs_sp, gi)
+								};
+								let atr = a.garg_ty(ga);
+								if atr.is_valid() {
+									let _ = tr_gargs.push(
+										&self.aosoa.arena,
+										self.resolve_type(atr)
+									);
+								}
+							}
 							let arg0 front.aosoa.ExprId = .{ raw = a.span_get(args, 0) };
 							let arg0_ty *mut middle.types.StType = self.check_expr(arg0, null);
 							if !middle.types.is_ty.poison(arg0_ty) {
@@ -4008,12 +4023,18 @@ impl SemaContext {
 								if tbase.kind == middle.types.TypeKind.Pointer {
 									tbase = middle.types.underlying(tbase.base_type());
 								}
+								let mut tr_args_ptr ?*front.aosoa.PtrList<middle.types.StType> =
+									null;
+								if tr_gargs.len > 0 {
+									tr_args_ptr = &tr_gargs;
+								}
 								let tres = self.lookup_impl_method_detailed(
 									tbase,
 									mname,
 									true,
 									is_macro_call,
-									trait_hit
+									trait_hit,
+									tr_args_ptr
 								);
 								let mut tsym ?*mut middle.symbol.Symbol = tres.sym;
 								if tsym != null && tbase.kind == .TypeParam
@@ -4626,7 +4647,8 @@ impl SemaContext {
 							mem_name,
 							true,
 							is_macro_call,
-							""
+							"",
+							null
 						);
 						if mres.is_ambiguous {
 							let mut mb [220]u8;

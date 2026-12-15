@@ -817,6 +817,76 @@ impl SemaContext {
 							},
 							is_imported = is_imported
 						};
+						if !a.impl_is_inherent(imp) && a.impl_trait_name(imp).len > 0 {
+							let gtname []u8 = a.impl_trait_name(imp);
+							let gtdecl = self.find_trait_decl(gtname);
+							if gtdecl.is_valid() {
+								let exp_tgp = a.trait_generic_params(gtdecl).len;
+								let gt_tr = a.impl_trait_type(imp);
+								let got_tga = if gt_tr.is_valid() {
+									a.typeref_generic_args(gt_tr).len
+								} else {
+									0
+								};
+								if got_tga != exp_tgp {
+									let mut mb [200]u8;
+									let mut mp usize = 0;
+									put.buf.str(&mb[0], &mp, 200, "trait `");
+									put.buf.str(&mb[0], &mp, 200, gtname);
+									put.buf.str(&mb[0], &mp, 200, "` expects ");
+									put.buf.u64(&mb[0], &mp, 200, exp_tgp cast u64);
+									put.buf.str(&mb[0], &mp, 200, " generic argument(s), got ");
+									put.buf.u64(&mb[0], &mp, 200, got_tga cast u64);
+									front.log.report(
+										self.diag,
+										front.log.Level.Error,
+										a.impl_loc(imp),
+										mb[0..mp],
+										.InvalidCall
+									);
+								}
+							}
+							let mut has_ov = false;
+							for let mut gi usize = 0; gi < self.generic_impls.len; gi += 1 {
+								if self.generic_impls_overlap(&self.generic_impls.data[gi], &ge) {
+									has_ov = true;
+									break;
+								}
+							}
+							if !has_ov {
+								for let mut ti usize = 0; ti < self.trait_impls.len; ti += 1 {
+									let te = self.trait_impls.data[ti];
+									if std.str.eq(te.trait_name, gtname)
+										&& self.generic_impl_overlaps_concrete(
+											&ge,
+											te.target_ty,
+											&te.trait_args
+										) {
+										has_ov = true;
+										break;
+									}
+								}
+							}
+							if has_ov {
+								let mut mb [200]u8;
+								let mut mp usize = 0;
+								put.buf.str(
+									&mb[0],
+									&mp,
+									200,
+									"overlapping implementation of trait `"
+								);
+								put.buf.str(&mb[0], &mp, 200, gtname);
+								put.buf.str(&mb[0], &mp, 200, "`");
+								front.log.report(
+									self.diag,
+									front.log.Level.Error,
+									a.impl_loc(imp),
+									mb[0..mp],
+									.DuplicateImpl
+								);
+							}
+						}
 						let _ = self.generic_impls.push(&self.aosoa.arena, ge);
 					} else if itt.is_valid() {
 						let target_ty *mut middle.types.StType = self.resolve_type(itt);
@@ -897,51 +967,129 @@ impl SemaContext {
 									);
 								}
 							}
+							let mut imp_trait_args =
+								front.aosoa.PtrList<middle.types.StType>.empty();
+							let mut imp_trait_gps = front.aosoa.EMPTY_SPAN;
+							let prev_tr_subst = self.generic_subst.len;
 							if !is_inh && tname.len > 0 {
 								let tu *mut middle.types.StType = middle.types.underlying(
 									target_ty
 								);
-								for let mut ti usize = 0; ti < self.trait_impls.len; ti += 1 {
-									if std.str.eq(self.trait_impls.data[ti].trait_name, tname)
-										&& middle.types.eq(
-											self.trait_impls.data[ti].target_ty,
-											tu
-										) {
-										let mut tb [64]u8;
-										let tstr []u8 = middle.types.format(
-											target_ty,
-											&tb[0],
-											64
-										);
+								let tdecl = self.find_trait_decl(tname);
+								imp_trait_args = self.resolve_typeref_gargs(
+									a.impl_trait_type(imp)
+								);
+								if tdecl.is_valid() {
+									imp_trait_gps = a.trait_generic_params(tdecl);
+									if imp_trait_args.len != (imp_trait_gps.len cast usize) {
 										let mut mb [200]u8;
 										let mut mp usize = 0;
+										put.buf.str(&mb[0], &mp, 200, "trait `");
+										put.buf.str(&mb[0], &mp, 200, tname);
+										put.buf.str(&mb[0], &mp, 200, "` expects ");
+										put.buf.u64(
+											&mb[0],
+											&mp,
+											200,
+											imp_trait_gps.len cast u64
+										);
 										put.buf.str(
 											&mb[0],
 											&mp,
 											200,
-											"duplicate implementation of trait `"
+											" generic argument(s), got "
 										);
-										put.buf.str(&mb[0], &mp, 200, tname);
-										put.buf.str(&mb[0], &mp, 200, "` for type `");
-										put.buf.str(&mb[0], &mp, 200, tstr);
-										put.buf.str(&mb[0], &mp, 200, "`");
+										put.buf.u64(
+											&mb[0],
+											&mp,
+											200,
+											imp_trait_args.len cast u64
+										);
 										front.log.report(
 											self.diag,
 											front.log.Level.Error,
 											iloc,
 											mb[0..mp],
-											.DuplicateImpl
+											.InvalidCall
 										);
+									} else {
+										for let mut k usize = 0; k < imp_trait_args.len; k += 1 {
+											let tgp front.aosoa.GenericParamId = .{
+												raw = a.span_get(imp_trait_gps, k)
+											};
+											let _ = middle.sema.generics.type_set_constraint.check(
+												self.diag,
+												a,
+												tgp,
+												imp_trait_args.data[k],
+												iloc
+											);
+											self.check_trait_bounds(
+												tgp,
+												imp_trait_args.data[k],
+												front.log.SourceSpan.from_loc(iloc)
+											);
+										}
+									}
+									self.push_trait_subst(tdecl, &imp_trait_args);
+								}
+								let mut dup_found = false;
+								for let mut ti usize = 0; ti < self.trait_impls.len; ti += 1 {
+									if std.str.eq(self.trait_impls.data[ti].trait_name, tname)
+										&& middle.types.eq(
+											self.trait_impls.data[ti].target_ty,
+											tu
+										)
+										&& SemaContext.type_lists_eq(
+											&self.trait_impls.data[ti].trait_args,
+											&imp_trait_args
+										) {
+										dup_found = true;
 										break;
 									}
 								}
-								let mut tdecl front.aosoa.TraitDeclId =
-									front.aosoa.null_id.decl.TRAIT;
-								for let mut ti usize = 0; ti < self.traits.len; ti += 1 {
-									if std.str.eq(a.trait_name(self.traits.data[ti]), tname) {
-										tdecl = self.traits.data[ti];
-										break;
+								if !dup_found {
+									for let mut gi usize = 0; gi < self.generic_impls.len;
+										gi += 1 {
+										let ge = self.generic_impls.data[gi];
+										if !a.impl_is_inherent(ge.imp)
+											&& std.str.eq(a.impl_trait_name(ge.imp), tname)
+											&& self.generic_impl_overlaps_concrete(
+												&ge,
+												tu,
+												&imp_trait_args
+											) {
+											dup_found = true;
+											break;
+										}
 									}
+								}
+								if dup_found {
+									let mut tb [64]u8;
+									let tstr []u8 = middle.types.format(
+										target_ty,
+										&tb[0],
+										64
+									);
+									let mut mb [200]u8;
+									let mut mp usize = 0;
+									put.buf.str(
+										&mb[0],
+										&mp,
+										200,
+										"overlapping implementation of trait `"
+									);
+									put.buf.str(&mb[0], &mp, 200, tname);
+									put.buf.str(&mb[0], &mp, 200, "` for type `");
+									put.buf.str(&mb[0], &mp, 200, tstr);
+									put.buf.str(&mb[0], &mp, 200, "`");
+									front.log.report(
+										self.diag,
+										front.log.Level.Error,
+										iloc,
+										mb[0..mp],
+										.DuplicateImpl
+									);
 								}
 								if tdecl.is_valid() {
 									let prev_self_t ?*mut middle.types.StType =
@@ -1220,7 +1368,8 @@ impl SemaContext {
 								}
 								let te TraitImplEntry = .{
 									trait_name = tname,
-									target_ty = tu
+									target_ty = tu,
+									trait_args = imp_trait_args
 								};
 								let _ = self.trait_impls.push(&self.aosoa.arena, te);
 							}
@@ -1241,7 +1390,8 @@ impl SemaContext {
 										is_pub = a.fn_flag(md, front.aosoa.decl_flag.fn_decl.PUB)
 											|| (!is_inh && tname.len > 0),
 										is_inherent = is_inh,
-										trait_name = if is_inh { "" } else { tname }
+										trait_name = if is_inh { "" } else { tname },
+										trait_args = imp_trait_args
 									};
 									let _ = self.generic_methods.push(&self.aosoa.arena, gme);
 									continue;
@@ -1254,6 +1404,10 @@ impl SemaContext {
 									if is_inh { "" } else { tname }
 								);
 								if msym != null && !is_inh && tname.len > 0 {
+									self.impl_methods.data[self.impl_methods.len - 1].trait_args =
+										imp_trait_args;
+									self.impl_methods.data[self.impl_methods.len - 1].trait_gparams
+										= imp_trait_gps;
 									let mut mpath front.aosoa.ValList<[]u8> =
 										front.aosoa.ValList<[]u8>.empty();
 									if mod_path != null {
@@ -1262,6 +1416,15 @@ impl SemaContext {
 										}
 									}
 									let _ = mpath.push(&self.aosoa.arena, tname);
+									for let mut k usize = 0; k < imp_trait_args.len; k += 1 {
+										let _ = mpath.push(
+											&self.aosoa.arena,
+											middle.types.format.in_arena(
+												imp_trait_args.data[k],
+												&self.aosoa.arena
+											)
+										);
+									}
 									let _ = mpath.push(&self.aosoa.arena, target_ty.name);
 									msym.mangled = middle.symbol.mangle.fn_with_sig(
 										a,
@@ -1321,7 +1484,8 @@ impl SemaContext {
 														is_imported = is_imported,
 														is_pub = true,
 														is_inherent = false,
-														trait_name = tname
+														trait_name = tname,
+														trait_args = imp_trait_args
 													};
 													let _ = self.generic_methods.push(
 														&self.aosoa.arena,
@@ -1339,22 +1503,55 @@ impl SemaContext {
 													);
 												if msym != null {
 													msym.is_pub = true;
+													self.impl_methods.data[
+														self.impl_methods.len - 1
+													].trait_args = imp_trait_args;
+													self.impl_methods.data[
+														self.impl_methods.len - 1
+													].trait_gparams = imp_trait_gps;
 													let old_m []u8 = msym.mangled;
+													let mut total usize = tname.len + 1 + old_m.len;
+													for let mut k usize = 0;
+														k < imp_trait_args.len; k += 1 {
+														let fmt []u8 = middle.types.format.in_arena(
+															imp_trait_args.data[k],
+															&self.aosoa.arena
+														);
+														total += fmt.len + 1;
+													}
 													let mbuf ?[*]mut u8 =
 														front.aosoa.arena_mem.try_alloc(
 															&self.aosoa.arena,
-															tname.len + 1 + old_m.len
+															total
 														) cast ?[*]mut u8;
 													if mbuf != null {
+														let mut pos usize = 0;
 														std.mem.copy(mbuf, tname.ptr, tname.len);
-														mbuf[tname.len] = '$' cast u8;
+														pos += tname.len;
+														mbuf[pos] = '$' cast u8;
+														pos += 1;
+														for let mut k usize = 0;
+															k < imp_trait_args.len; k += 1 {
+															let fmt []u8 =
+																middle.types.format.in_arena(
+																	imp_trait_args.data[k],
+																	&self.aosoa.arena
+																);
+															std.mem.copy(
+																(&mbuf[pos]) cast [*]mut u8,
+																fmt.ptr,
+																fmt.len
+															);
+															pos += fmt.len;
+															mbuf[pos] = '$' cast u8;
+															pos += 1;
+														}
 														std.mem.copy(
-															(&mbuf[tname.len + 1]) cast [*]mut u8,
+															(&mbuf[pos]) cast [*]mut u8,
 															old_m.ptr,
 															old_m.len
 														);
-														msym.mangled =
-															mbuf[0..(tname.len + 1 + old_m.len)];
+														msym.mangled = mbuf[0..total];
 													}
 												}
 											}
@@ -1363,6 +1560,7 @@ impl SemaContext {
 									}
 								}
 							}
+							self.generic_subst.len = prev_tr_subst;
 							let iconsts = a.impl_consts(imp);
 							for let mut ci usize = 0; ci < (iconsts.len cast usize); ci += 1 {
 								let gd front.aosoa.GlobalDeclId = .{ raw = a.span_get(

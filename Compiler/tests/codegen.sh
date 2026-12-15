@@ -2906,3 +2906,150 @@ pub fn main() u8 {
 EOF
 "$compiler" "$work_dir/impl_trait_macros_user.sl" "--build.output=$work_dir/impl_trait_macros_user_bin"
 "$work_dir/impl_trait_macros_user_bin"
+
+# Generic traits, default methods, bound inference, partial explicit args & Trait<Args>.method
+cat > "$work_dir/generic_traits.sl" << 'EOF'
+trait Rng<T u> {
+	fn next(g *mut Self) T;
+	fn below(g *mut Self, bound T) T;
+	fn range(g *mut Self, min T, max T) T {
+		if min >= max {
+			return min;
+		}
+		let span = max - min;
+		if span == (~(0 cast T)) {
+			return g.next();
+		}
+		min + g.below(span + 1)
+	}
+}
+
+struct R32 {
+	v u32
+}
+
+impl Rng<u32> for R32 {
+	fn next(g *mut Self) u32 {
+		g.v += 1;
+		g.v
+	}
+
+	fn below(g *mut Self, bound u32) u32 {
+		if bound == 0 {
+			return 0;
+		}
+		g.next() % bound
+	}
+}
+
+struct R64 {
+	v u64
+}
+
+impl Rng<u64> for R64 {
+	fn next(g *mut Self) u64 {
+		g.v += 10;
+		g.v
+	}
+
+	fn below(g *mut Self, bound u64) u64 {
+		if bound == 0 {
+			return 0;
+		}
+		g.next() % bound
+	}
+}
+
+struct Dual {
+	v32 u32,
+	v64 u64
+}
+
+impl Rng<u32> for Dual {
+	fn next(g *mut Self) u32 {
+		g.v32 += 1;
+		g.v32
+	}
+
+	fn below(g *mut Self, bound u32) u32 {
+		if bound == 0 {
+			return 0;
+		}
+		g.next() % bound
+	}
+}
+
+impl Rng<u64> for Dual {
+	fn next(g *mut Self) u64 {
+		g.v64 += 100;
+		g.v64
+	}
+
+	fn below(g *mut Self, bound u64) u64 {
+		if bound == 0 {
+			return 0;
+		}
+		g.next() % bound
+	}
+}
+
+trait Get<T> {
+	fn unwrap_val(self *Self) T;
+}
+
+struct Wrap<T> {
+	inner T
+}
+
+impl<T> Get<T> for Wrap<T> {
+	fn unwrap_val(self *Self) T {
+		self.inner
+	}
+}
+
+fn draw<T u, R Rng<T>>(r *mut R) T {
+	r.next()
+}
+
+fn take_wrapped<T, W Get<T>>(w *W) T {
+	w.unwrap_val()
+}
+
+pub fn main() u8 {
+	let mut r32 R32 = .{ v = 0 };
+	let mut r64 R64 = .{ v = 0 };
+	// Full range [0, MAX] overflow-free path + min >= max
+	if r32.range(0, 0xffff_ffff) != 1 {
+		return 1;
+	}
+	if r32.range(5, 5) != 5 || r32.range(10, 3) != 10 {
+		return 2;
+	}
+	if r64.range(0, 0xffff_ffff_ffff_ffff) != 10 {
+		return 3;
+	}
+	if r64.range(8, 8) != 8 || r64.range(20, 4) != 20 {
+		return 4;
+	}
+	// Bound inference `<T u, R Rng<T>>` with only `R` in args
+	if draw(&r32) != 2 || draw(&r64) != 20 {
+		return 5;
+	}
+	// Dual impl: Trait<Args>.method and partial explicit generic arg `draw<u32>(&d)`
+	let mut d Dual = .{ v32 = 0, v64 = 0 };
+	if Rng<u32>.next(&d) != 1 || Rng<u64>.next(&d) != 100 {
+		return 6;
+	}
+	if draw<u32>(&d) != 2 || draw<u64>(&d) != 200 {
+		return 7;
+	}
+	// Generic impl satisfying generic trait bound
+	let w Wrap<i32> = .{ inner = 77 };
+	if take_wrapped(&w) != 77 {
+		return 8;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/generic_traits.sl" "--build.output=$work_dir/generic_traits_bin"
+"$work_dir/generic_traits_bin"

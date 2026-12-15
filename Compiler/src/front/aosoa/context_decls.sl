@@ -857,6 +857,21 @@ impl AoSoAContext {
 		self.trait_decls.chunk(id.raw).loc[(id.raw & chunk.LANE_MASK) cast usize]
 	}
 
+	/// Returns `trait generic params` for the given node handle.
+	pub fn trait_generic_params(self *Self, id TraitDeclId) SpanU32 {
+		let c *TraitDeclChunk = self.trait_decls.chunk(id.raw);
+		let lane = (id.raw & chunk.LANE_MASK) cast usize;
+		.{ start = c.generic_params_start[lane], len = c.generic_params_len[lane] }
+	}
+
+	/// Sets `trait generic params` on the target node.
+	pub fn set_trait_generic_params(self *mut Self, id TraitDeclId, sp SpanU32) {
+		let c *mut TraitDeclChunk = self.trait_decls.chunk_mut(id.raw);
+		let lane = (id.raw & chunk.LANE_MASK) cast usize;
+		c.generic_params_start[lane] = sp.start;
+		c.generic_params_len[lane] = sp.len;
+	}
+
 	/// Returns `trait methods` for the given node handle.
 	pub fn trait_methods(self *Self, id TraitDeclId) SpanU32 {
 		let c *TraitDeclChunk = self.trait_decls.chunk(id.raw);
@@ -940,6 +955,16 @@ impl AoSoAContext {
 		let lane = (id.raw & chunk.LANE_MASK) cast usize;
 		c.trait_path_start[lane] = sp.start;
 		c.trait_path_len[lane] = sp.len;
+	}
+
+	/// Returns `impl trait type` for the given node handle.
+	pub fn impl_trait_type(self *Self, id ImplDeclId) TypeRefId {
+		self.impl_decls.chunk(id.raw).trait_type[(id.raw & chunk.LANE_MASK) cast usize]
+	}
+
+	/// Sets `impl trait type` on the target node.
+	pub fn set_impl_trait_type(self *mut Self, id ImplDeclId, t TypeRefId) {
+		self.impl_decls.chunk_mut(id.raw).trait_type[(id.raw & chunk.LANE_MASK) cast usize] = t;
 	}
 
 	/// Returns `impl target type` for the given node handle.

@@ -30,6 +30,7 @@ pub mod parse_mod {
 				if first_ty.is_valid() {
 					p.aosoa.set_impl_trait_name(im, p.aosoa.typeref_name(first_ty));
 					p.aosoa.set_impl_trait_path(im, p.aosoa.typeref_path(first_ty));
+					p.aosoa.set_impl_trait_type(im, first_ty);
 				}
 				p.aosoa.set_impl_target_type(im, p.parse_type());
 			} else {

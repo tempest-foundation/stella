@@ -875,45 +875,55 @@ impl SemaContext {
 						a.impl_target_type(im)
 					);
 					let prev_self ?*mut middle.types.StType = self.current_self_ty;
+					let prev_tname []u8 = self.current_trait_name;
+					let prev_targs = self.current_trait_args;
 					self.current_self_ty = target_ty;
+					let mut imp_targs = front.aosoa.PtrList<middle.types.StType>.empty();
+					let mut has_trait = false;
+					let mut itn []u8 = "";
+					if !a.impl_is_inherent(im) && a.impl_trait_name(im).len > 0 {
+						itn = a.impl_trait_name(im);
+						imp_targs = self.resolve_typeref_gargs(a.impl_trait_type(im));
+						self.current_trait_name = itn;
+						self.current_trait_args = imp_targs;
+						has_trait = true;
+					}
 					let methods = a.impl_methods(im);
 					for let mut j usize = 0; j < (methods.len cast usize); j += 1 {
 						self.check_fn_body(.{ raw = a.span_get(methods, j) });
 					}
-					if !a.impl_is_inherent(im) && a.impl_trait_name(im).len > 0 {
-						let itn []u8 = a.impl_trait_name(im);
-						for let mut ti usize = 0; ti < self.traits.len; ti += 1 {
-							let tdecl = self.traits.data[ti];
-							if std.str.eq(a.trait_name(tdecl), itn) {
-								let tmethods = a.trait_methods(tdecl);
-								for let mut tm usize = 0; tm < (tmethods.len cast usize); tm += 1 {
-									let req front.aosoa.FnDeclId = .{ raw = a.span_get(
-										tmethods,
-										tm
-									) };
-									if a.fn_body(req).is_null() {
-										continue;
-									}
-									let mut found = false;
-									let j2_len = (methods.len cast usize);
-									for let mut j2 usize = 0; j2 < j2_len; j2 += 1 {
-										let m2 front.aosoa.FnDeclId = .{ raw = a.span_get(
-											methods,
-											j2
-										) };
-										if std.str.eq(a.fn_name(m2), a.fn_name(req)) {
-											found = true;
-											break;
-										}
-									}
-									if !found {
-										self.check_fn_body(req);
+					if has_trait {
+						let tdecl = self.find_trait_decl(itn);
+						if tdecl.is_valid() {
+							let prev_ts = self.generic_subst.len;
+							self.push_trait_subst(tdecl, &imp_targs);
+							let tmethods = a.trait_methods(tdecl);
+							for let mut tm usize = 0; tm < (tmethods.len cast usize); tm += 1 {
+								let req front.aosoa.FnDeclId = .{ raw = a.span_get(tmethods, tm) };
+								if a.fn_body(req).is_null() {
+									continue;
+								}
+								let mut found = false;
+								let j2_len = (methods.len cast usize);
+								for let mut j2 usize = 0; j2 < j2_len; j2 += 1 {
+									let m2 front.aosoa.FnDeclId = .{
+										raw = a.span_get(methods, j2)
+									};
+									if std.str.eq(a.fn_name(m2), a.fn_name(req)) {
+										found = true;
+										break;
 									}
 								}
-								break;
+								if !found {
+									self.check_fn_body(req);
+								}
 							}
+							self.generic_subst.len = prev_ts;
 						}
+						imp_targs.free_array();
 					}
+					self.current_trait_name = prev_tname;
+					self.current_trait_args = prev_targs;
 					self.current_self_ty = prev_self;
 				} else {
 					self.check_generic_impl_methods(im);
@@ -1028,45 +1038,55 @@ impl SemaContext {
 					&& a.typeref_generic_args(tt).len == 0 {
 					let target_ty *mut middle.types.StType = self.resolve_type(tt);
 					let prev_self ?*mut middle.types.StType = self.current_self_ty;
+					let prev_tname []u8 = self.current_trait_name;
+					let prev_targs = self.current_trait_args;
 					self.current_self_ty = target_ty;
+					let mut imp_targs = front.aosoa.PtrList<middle.types.StType>.empty();
+					let mut has_trait = false;
+					let mut itn []u8 = "";
+					if !a.impl_is_inherent(im) && a.impl_trait_name(im).len > 0 {
+						itn = a.impl_trait_name(im);
+						imp_targs = self.resolve_typeref_gargs(a.impl_trait_type(im));
+						self.current_trait_name = itn;
+						self.current_trait_args = imp_targs;
+						has_trait = true;
+					}
 					let methods = a.impl_methods(im);
 					for let mut j usize = 0; j < (methods.len cast usize); j += 1 {
 						self.check_fn_body(.{ raw = a.span_get(methods, j) });
 					}
-					if !a.impl_is_inherent(im) && a.impl_trait_name(im).len > 0 {
-						let itn []u8 = a.impl_trait_name(im);
-						for let mut ti usize = 0; ti < self.traits.len; ti += 1 {
-							let tdecl = self.traits.data[ti];
-							if std.str.eq(a.trait_name(tdecl), itn) {
-								let tmethods = a.trait_methods(tdecl);
-								for let mut tm usize = 0; tm < (tmethods.len cast usize); tm += 1 {
-									let req front.aosoa.FnDeclId = .{ raw = a.span_get(
-										tmethods,
-										tm
-									) };
-									if a.fn_body(req).is_null() {
-										continue;
-									}
-									let mut found = false;
-									let j2_len = (methods.len cast usize);
-									for let mut j2 usize = 0; j2 < j2_len; j2 += 1 {
-										let m2 front.aosoa.FnDeclId = .{ raw = a.span_get(
-											methods,
-											j2
-										) };
-										if std.str.eq(a.fn_name(m2), a.fn_name(req)) {
-											found = true;
-											break;
-										}
-									}
-									if !found {
-										self.check_fn_body(req);
+					if has_trait {
+						let tdecl = self.find_trait_decl(itn);
+						if tdecl.is_valid() {
+							let prev_ts = self.generic_subst.len;
+							self.push_trait_subst(tdecl, &imp_targs);
+							let tmethods = a.trait_methods(tdecl);
+							for let mut tm usize = 0; tm < (tmethods.len cast usize); tm += 1 {
+								let req front.aosoa.FnDeclId = .{ raw = a.span_get(tmethods, tm) };
+								if a.fn_body(req).is_null() {
+									continue;
+								}
+								let mut found = false;
+								let j2_len = (methods.len cast usize);
+								for let mut j2 usize = 0; j2 < j2_len; j2 += 1 {
+									let m2 front.aosoa.FnDeclId = .{
+										raw = a.span_get(methods, j2)
+									};
+									if std.str.eq(a.fn_name(m2), a.fn_name(req)) {
+										found = true;
+										break;
 									}
 								}
-								break;
+								if !found {
+									self.check_fn_body(req);
+								}
 							}
+							self.generic_subst.len = prev_ts;
 						}
+						imp_targs.free_array();
 					}
+					self.current_trait_name = prev_tname;
+					self.current_trait_args = prev_targs;
 					self.current_self_ty = prev_self;
 				} else {
 					self.check_generic_impl_methods(im);

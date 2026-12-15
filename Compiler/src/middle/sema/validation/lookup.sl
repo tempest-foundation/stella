@@ -690,6 +690,404 @@ impl SemaContext {
 		self.current_self_ty = prev_self;
 	}
 
+	/// Returns true when two resolved type-argument lists have identical length and types.
+	pub fn type_lists_eq(
+		a *front.aosoa.PtrList<middle.types.StType>,
+		b *front.aosoa.PtrList<middle.types.StType>
+	) bool {
+		if a.len != b.len {
+			return false;
+		}
+		for let mut i usize = 0; i < a.len; i += 1 {
+			if !middle.types.eq(a.data[i], b.data[i]) {
+				return false;
+			}
+		}
+		true
+	}
+
+	/// Looks up a registered trait declaration by simple name.
+	pub fn find_trait_decl(self *SemaContext, name []u8) front.aosoa.TraitDeclId {
+		let a *front.aosoa.AoSoAContext = self.aosoa;
+		for let mut ti usize = 0; ti < self.traits.len; ti += 1 {
+			let tdecl = self.traits.data[ti];
+			if std.str.eq(a.trait_name(tdecl), name) {
+				return tdecl;
+			}
+		}
+		front.aosoa.null_id.decl.TRAIT
+	}
+
+	/// Resolves generic type arguments attached to `tr` under the current `generic_subst`.
+	pub fn resolve_typeref_gargs(
+		self *mut SemaContext,
+		tr front.aosoa.TypeRefId
+	) front.aosoa.PtrList<middle.types.StType> {
+		let mut out = front.aosoa.PtrList<middle.types.StType>.empty();
+		if tr.is_null() {
+			return out;
+		}
+		let a *front.aosoa.AoSoAContext = self.aosoa;
+		let gargs = a.typeref_generic_args(tr);
+		for let mut i usize = 0; i < (gargs.len cast usize); i += 1 {
+			let ga front.aosoa.GenericArgId = .{ raw = a.span_get(gargs, i) };
+			let atr = a.garg_ty(ga);
+			if atr.is_valid() {
+				let _ = out.push(&self.aosoa.arena, self.resolve_type(atr));
+			}
+		}
+		out
+	}
+
+	/// Pushes `tdecl`'s generic parameters mapped to `targs` onto `self.generic_subst`.
+	pub fn push_trait_subst(
+		self *mut SemaContext,
+		tdecl front.aosoa.TraitDeclId,
+		targs *front.aosoa.PtrList<middle.types.StType>
+	) {
+		if tdecl.is_null() || targs.len == 0 {
+			return;
+		}
+		let a *front.aosoa.AoSoAContext = self.aosoa;
+		let tgps = a.trait_generic_params(tdecl);
+		let cnt usize = if (tgps.len cast usize) < targs.len {
+			tgps.len cast usize
+		} else {
+			targs.len
+		};
+		for let mut k usize = 0; k < cnt; k += 1 {
+			let gp front.aosoa.GenericParamId = .{ raw = a.span_get(tgps, k) };
+			let _ = self.generic_subst.push(
+				&self.aosoa.arena,
+				make_type_subst(a.gparam_name(gp), targs.data[k])
+			);
+		}
+	}
+
+	/// Returns effective generic params for a generic `impl` (explicit or synthesized from target).
+	pub fn impl_eff_gparams(
+		self *mut SemaContext,
+		imp front.aosoa.ImplDeclId
+	) front.aosoa.SpanU32 {
+		let a *mut front.aosoa.AoSoAContext = self.aosoa;
+		let eff = a.impl_generic_params(imp);
+		if eff.len > 0 {
+			return eff;
+		}
+		let itt = a.impl_target_type(imp);
+		if itt.is_null() || a.typeref_generic_args(itt).len == 0 {
+			return front.aosoa.EMPTY_SPAN;
+		}
+		let it_gargs = a.typeref_generic_args(itt);
+		let mut gbuf front.aosoa.ValList<u32>;
+		gbuf.init();
+		for let mut k usize = 0; k < (it_gargs.len cast usize); k += 1 {
+			let ga front.aosoa.GenericArgId = .{ raw = a.span_get(it_gargs, k) };
+			let atr = a.garg_ty(ga);
+			let mut aname []u8 = "";
+			if atr.is_valid() {
+				let ap = a.typeref_path(atr);
+				if ap.len > 0 {
+					aname = a.str(.{ raw = a.span_get(ap, 0) });
+				}
+			}
+			let gp = a.alloc_generic_param(
+				front.aosoa.GenericParamKind.Type,
+				aname,
+				a.impl_loc(imp)
+			);
+			let _ = gbuf.push(&self.aosoa.arena, gp.raw);
+		}
+		a.push_u32_span(gbuf.data[0..gbuf.len])
+	}
+
+	fn gparam_index_for_typeref(
+		a *front.aosoa.AoSoAContext,
+		gps front.aosoa.SpanU32,
+		tr front.aosoa.TypeRefId
+	) isize {
+		if tr.is_null() || a.typeref_kind(tr) != .Named {
+			return -1;
+		}
+		let p = a.typeref_path(tr);
+		if p.len != 1 {
+			return -1;
+		}
+		let nm []u8 = a.str(.{ raw = a.span_get(p, 0) });
+		for let mut i usize = 0; i < (gps.len cast usize); i += 1 {
+			let gp front.aosoa.GenericParamId = .{ raw = a.span_get(gps, i) };
+			if std.str.eq(a.gparam_name(gp), nm) {
+				return i cast isize;
+			}
+		}
+		-1
+	}
+
+	fn type_sets_can_overlap(
+		a *front.aosoa.AoSoAContext,
+		gp_a front.aosoa.GenericParamId,
+		gp_b front.aosoa.GenericParamId
+	) bool {
+		let tsa = a.gparam_type_set(gp_a);
+		let tsb = a.gparam_type_set(gp_b);
+		if tsa.len == 0 || tsb.len == 0 {
+			return true;
+		}
+		for let mut i usize = 0; i < (tsa.len cast usize); i += 1 {
+			let ma front.aosoa.TypeSetMemberId = .{ raw = a.span_get(tsa, i) };
+			let ka = a.tsm_kind(ma);
+			for let mut j usize = 0; j < (tsb.len cast usize); j += 1 {
+				let mb front.aosoa.TypeSetMemberId = .{ raw = a.span_get(tsb, j) };
+				if ka == a.tsm_kind(mb) {
+					return true;
+				}
+			}
+		}
+		false
+	}
+
+	/// Conservative (bound-ignoring, order-independent) check for whether generic impl `ge`
+	/// overlaps concrete `(target_ty, trait_args)` for the same trait.
+	pub fn generic_impl_overlaps_concrete(
+		self *mut SemaContext,
+		ge *GenericImplEntry,
+		target_ty *mut middle.types.StType,
+		trait_args *front.aosoa.PtrList<middle.types.StType>
+	) bool {
+		let a *front.aosoa.AoSoAContext = self.aosoa;
+		let imp = ge.imp;
+		if imp.is_null() || a.impl_is_inherent(imp) {
+			return false;
+		}
+		let u *mut middle.types.StType = middle.types.underlying(target_ty);
+		let eff_gps = self.impl_eff_gparams(imp);
+		let itt = a.impl_target_type(imp);
+		let prev_len = self.generic_subst.len;
+		let bare_idx = SemaContext.gparam_index_for_typeref(a, eff_gps, itt);
+		if bare_idx >= 0 {
+			let gp front.aosoa.GenericParamId = .{ raw = a.span_get(eff_gps, bare_idx cast usize) };
+			if !middle.sema.generics.type_set_constraint.matches(a, gp, u) {
+				return false;
+			}
+			let _ = self.generic_subst.push(
+				&self.aosoa.arena,
+				make_type_subst(a.gparam_name(gp), u)
+			);
+		} else {
+			if u.generic_origin_name.len == 0 || !self.generic_impl_matches_type(ge, u) {
+				return false;
+			}
+			let cnt usize = if (eff_gps.len cast usize) < u.generic_args.len {
+				eff_gps.len cast usize
+			} else {
+				u.generic_args.len
+			};
+			for let mut k usize = 0; k < cnt; k += 1 {
+				let gp front.aosoa.GenericParamId = .{ raw = a.span_get(eff_gps, k) };
+				if !middle.sema.generics.type_set_constraint.matches(
+					a,
+					gp,
+					u.generic_args.data[k]
+				) {
+					self.generic_subst.len = prev_len;
+					return false;
+				}
+				let _ = self.generic_subst.push(
+					&self.aosoa.arena,
+					make_type_subst(a.gparam_name(gp), u.generic_args.data[k])
+				);
+			}
+		}
+		let it_tr = a.impl_trait_type(imp);
+		let it_gargs = if it_tr.is_valid() {
+			a.typeref_generic_args(it_tr)
+		} else {
+			front.aosoa.EMPTY_SPAN
+		};
+		if (it_gargs.len cast usize) != trait_args.len {
+			self.generic_subst.len = prev_len;
+			return false;
+		}
+		let mut overlap = true;
+		for let mut k usize = 0; k < trait_args.len; k += 1 {
+			let ga front.aosoa.GenericArgId = .{ raw = a.span_get(it_gargs, k) };
+			let atr = a.garg_ty(ga);
+			if atr.is_null() {
+				continue;
+			}
+			let gp_idx = SemaContext.gparam_index_for_typeref(a, eff_gps, atr);
+			if gp_idx >= 0 {
+				let gp front.aosoa.GenericParamId = .{
+					raw = a.span_get(eff_gps, gp_idx cast usize)
+				};
+				let mut bound_ty ?*mut middle.types.StType = null;
+				for let mut si usize = prev_len; si < self.generic_subst.len; si += 1 {
+					if std.str.eq(self.generic_subst.data[si].name, a.gparam_name(gp)) {
+						bound_ty = self.generic_subst.data[si].ty;
+						break;
+					}
+				}
+				if bound_ty != null {
+					if !middle.types.eq(bound_ty, trait_args.data[k]) {
+						overlap = false;
+						break;
+					}
+				} else if !middle.sema.generics.type_set_constraint.matches(
+					a,
+					gp,
+					trait_args.data[k]
+				) {
+					overlap = false;
+					break;
+				} else {
+					let _ = self.generic_subst.push(
+						&self.aosoa.arena,
+						make_type_subst(a.gparam_name(gp), trait_args.data[k])
+					);
+				}
+			} else {
+				let resolved = self.resolve_type(atr);
+				if !middle.types.eq(resolved, trait_args.data[k]) {
+					overlap = false;
+					break;
+				}
+			}
+		}
+		self.generic_subst.len = prev_len;
+		overlap
+	}
+
+	fn typerefs_can_unify(
+		self *mut SemaContext,
+		tr_a front.aosoa.TypeRefId,
+		gps_a front.aosoa.SpanU32,
+		tr_b front.aosoa.TypeRefId,
+		gps_b front.aosoa.SpanU32
+	) bool {
+		if tr_a.is_null() || tr_b.is_null() {
+			return false;
+		}
+		let a *front.aosoa.AoSoAContext = self.aosoa;
+		let ia = SemaContext.gparam_index_for_typeref(a, gps_a, tr_a);
+		let ib = SemaContext.gparam_index_for_typeref(a, gps_b, tr_b);
+		if ia >= 0 && ib >= 0 {
+			let gpa front.aosoa.GenericParamId = .{ raw = a.span_get(gps_a, ia cast usize) };
+			let gpb front.aosoa.GenericParamId = .{ raw = a.span_get(gps_b, ib cast usize) };
+			return SemaContext.type_sets_can_overlap(a, gpa, gpb);
+		}
+		if ia >= 0 {
+			let gpa front.aosoa.GenericParamId = .{ raw = a.span_get(gps_a, ia cast usize) };
+			let tb = self.resolve_type(tr_b);
+			return middle.types.is_ty.poison(tb)
+				|| middle.sema.generics.type_set_constraint.matches(a, gpa, tb);
+		}
+		if ib >= 0 {
+			let gpb front.aosoa.GenericParamId = .{ raw = a.span_get(gps_b, ib cast usize) };
+			let ta = self.resolve_type(tr_a);
+			return middle.types.is_ty.poison(ta)
+				|| middle.sema.generics.type_set_constraint.matches(a, gpb, ta);
+		}
+		let ka = a.typeref_kind(tr_a);
+		let kb = a.typeref_kind(tr_b);
+		if ka != kb {
+			return false;
+		}
+		if ka == .Named {
+			let pa = a.typeref_path(tr_a);
+			let pb = a.typeref_path(tr_b);
+			let na []u8 = if pa.len > 0 {
+				a.str(.{ raw = a.span_get(pa, (pa.len - 1) cast usize) })
+			} else {
+				a.typeref_name(tr_a)
+			};
+			let nb []u8 = if pb.len > 0 {
+				a.str(.{ raw = a.span_get(pb, (pb.len - 1) cast usize) })
+			} else {
+				a.typeref_name(tr_b)
+			};
+			if !std.str.eq(na, nb) {
+				return false;
+			}
+			let gaa = a.typeref_generic_args(tr_a);
+			let gab = a.typeref_generic_args(tr_b);
+			if gaa.len != gab.len {
+				return false;
+			}
+			for let mut k usize = 0; k < (gaa.len cast usize); k += 1 {
+				let aa front.aosoa.GenericArgId = .{ raw = a.span_get(gaa, k) };
+				let ab front.aosoa.GenericArgId = .{ raw = a.span_get(gab, k) };
+				if !self.typerefs_can_unify(a.garg_ty(aa), gps_a, a.garg_ty(ab), gps_b) {
+					return false;
+				}
+			}
+			return true;
+		}
+		let ta = self.resolve_type(tr_a);
+		let tb = self.resolve_type(tr_b);
+		middle.types.eq(ta, tb)
+	}
+
+	/// Conservative (bound-ignoring, order-independent) check for whether two generic trait impls
+	/// overlap on `(target_type, trait_args)`.
+	pub fn generic_impls_overlap(
+		self *mut SemaContext,
+		ga *GenericImplEntry,
+		gb *GenericImplEntry
+	) bool {
+		let a *front.aosoa.AoSoAContext = self.aosoa;
+		if ga.imp.is_null() || gb.imp.is_null()
+			|| a.impl_is_inherent(ga.imp) || a.impl_is_inherent(gb.imp) {
+			return false;
+		}
+		if !std.str.eq(a.impl_trait_name(ga.imp), a.impl_trait_name(gb.imp)) {
+			return false;
+		}
+		let gps_a = self.impl_eff_gparams(ga.imp);
+		let gps_b = self.impl_eff_gparams(gb.imp);
+		let ta_tr = a.impl_target_type(ga.imp);
+		let tb_tr = a.impl_target_type(gb.imp);
+		if SemaContext.gparam_index_for_typeref(a, gps_a, ta_tr) < 0
+			&& SemaContext.gparam_index_for_typeref(a, gps_b, tb_tr) < 0 {
+			let pa = a.typeref_path(ta_tr);
+			let pb = a.typeref_path(tb_tr);
+			if pa.len == 1 && pb.len == 1
+				&& !SemaContext.mod_paths_equal(&ga.mod_path, &gb.mod_path) {
+				return false;
+			}
+			if pa.len > 1 && pb.len > 1 {
+				if pa.len != pb.len {
+					return false;
+				}
+				for let mut pi usize = 0; pi < (pa.len cast usize); pi += 1 {
+					if !std.str.eq(
+						a.str(.{ raw = a.span_get(pa, pi) }),
+						a.str(.{ raw = a.span_get(pb, pi) })
+					) {
+						return false;
+					}
+				}
+			}
+		}
+		if !self.typerefs_can_unify(ta_tr, gps_a, tb_tr, gps_b) {
+			return false;
+		}
+		let tra = a.impl_trait_type(ga.imp);
+		let trb = a.impl_trait_type(gb.imp);
+		let gaa = if tra.is_valid() { a.typeref_generic_args(tra) } else { front.aosoa.EMPTY_SPAN };
+		let gab = if trb.is_valid() { a.typeref_generic_args(trb) } else { front.aosoa.EMPTY_SPAN };
+		if gaa.len != gab.len {
+			return false;
+		}
+		for let mut k usize = 0; k < (gaa.len cast usize); k += 1 {
+			let aa front.aosoa.GenericArgId = .{ raw = a.span_get(gaa, k) };
+			let ab front.aosoa.GenericArgId = .{ raw = a.span_get(gab, k) };
+			if !self.typerefs_can_unify(a.garg_ty(aa), gps_a, a.garg_ty(ab), gps_b) {
+				return false;
+			}
+		}
+		true
+	}
+
 	fn first_unsatisfied_trait_bound(
 		self *mut SemaContext,
 		gp front.aosoa.GenericParamId,
@@ -717,6 +1115,7 @@ impl SemaContext {
 				continue;
 			}
 			let tname []u8 = a.str(.{ raw = a.span_get(tpath, (tpath.len - 1) cast usize) });
+			let mut req_args = self.resolve_typeref_gargs(tr);
 			let mut found = false;
 			if u.kind == middle.types.TypeKind.TypeParam && u.generic_param_id != 0 {
 				let src_tbs = a.gparam_trait_bounds(.{ raw = u.generic_param_id });
@@ -732,10 +1131,16 @@ impl SemaContext {
 					let sname []u8 =
 						a.str(.{ raw = a.span_get(spath, (spath.len - 1) cast usize) });
 					if std.str.eq(sname, tname) {
-						found = true;
-						break;
+						let mut src_args = self.resolve_typeref_gargs(str_tr);
+						let eq_args = SemaContext.type_lists_eq(&src_args, &req_args);
+						src_args.free_array();
+						if eq_args {
+							found = true;
+							break;
+						}
 					}
 				}
+				req_args.free_array();
 				if !found {
 					return tr;
 				}
@@ -743,7 +1148,8 @@ impl SemaContext {
 			}
 			for let mut i usize = 0; i < self.trait_impls.len; i += 1 {
 				let ti = self.trait_impls.data[i];
-				if std.str.eq(ti.trait_name, tname) && middle.types.eq(ti.target_ty, u) {
+				if std.str.eq(ti.trait_name, tname) && middle.types.eq(ti.target_ty, u)
+					&& SemaContext.type_lists_eq(&ti.trait_args, &req_args) {
 					found = true;
 					break;
 				}
@@ -755,29 +1161,46 @@ impl SemaContext {
 					if imp.is_valid() && !a.impl_is_inherent(imp)
 						&& std.str.eq(a.impl_trait_name(imp), tname)
 						&& self.generic_impl_matches_type(&ge, u) {
-							let mut args_ok = true;
-							let igps = a.impl_generic_params(imp);
-							let gcnt usize = if (igps.len cast usize) < u.generic_args.len {
-								(igps.len cast usize)
-							} else {
-								u.generic_args.len
-							};
-							for let mut gk usize = 0; gk < gcnt; gk += 1 {
-								if self.first_unsatisfied_trait_bound(
-									.{ raw = a.span_get(igps, gk) },
-									u.generic_args.data[gk]
-								).is_valid() {
-									args_ok = false;
-									break;
-								}
-							}
-							if args_ok {
-								found = true;
+						let mut args_ok = true;
+						let igps = self.impl_eff_gparams(imp);
+						let gcnt usize = if (igps.len cast usize) < u.generic_args.len {
+							(igps.len cast usize)
+						} else {
+							u.generic_args.len
+						};
+						let prev_sub = self.generic_subst.len;
+						for let mut gk usize = 0; gk < gcnt; gk += 1 {
+							let gpk front.aosoa.GenericParamId = .{ raw = a.span_get(igps, gk) };
+							if !middle.sema.generics.type_set_constraint.matches(
+								a,
+								gpk,
+								u.generic_args.data[gk]
+							) || self.first_unsatisfied_trait_bound(
+								gpk,
+								u.generic_args.data[gk]
+							).is_valid() {
+								args_ok = false;
 								break;
 							}
+							let _ = self.generic_subst.push(
+								&self.aosoa.arena,
+								make_type_subst(a.gparam_name(gpk), u.generic_args.data[gk])
+							);
+						}
+						if args_ok {
+							let mut imp_targs = self.resolve_typeref_gargs(a.impl_trait_type(imp));
+							args_ok = SemaContext.type_lists_eq(&imp_targs, &req_args);
+							imp_targs.free_array();
+						}
+						self.generic_subst.len = prev_sub;
+						if args_ok {
+							found = true;
+							break;
+						}
 					}
 				}
 			}
+			req_args.free_array();
 			if !found {
 				return tr;
 			}
@@ -1164,18 +1587,19 @@ impl SemaContext {
 		filter_macro bool,
 		want_macro bool
 	) ?*mut middle.symbol.Symbol {
-		self.lookup_impl_method_detailed(target_ty, name, filter_macro, want_macro, "").sym
+		self.lookup_impl_method_detailed(target_ty, name, filter_macro, want_macro, "", null).sym
 	}
 
-	/// Looks up a method or macro on `target_ty` restricted to `only_trait` (when non-empty),
-	/// enforcing inherent-over-trait precedence and reporting trait ambiguity.
+	/// Looks up a method or macro on `target_ty` restricted to `only_trait` (and optional
+	/// `only_trait_args`), enforcing inherent-over-trait precedence and reporting ambiguity.
 	pub fn lookup_impl_method_detailed(
 		self *mut SemaContext,
 		target_ty ?*mut middle.types.StType,
 		name []u8,
 		filter_macro bool,
 		want_macro bool,
-		only_trait []u8
+		only_trait []u8,
+		only_trait_args ?*front.aosoa.PtrList<middle.types.StType>
 	) MethodLookupResult {
 		let empty MethodLookupResult = .{
 			sym = null,
@@ -1191,6 +1615,7 @@ impl SemaContext {
 		if u.kind == middle.types.TypeKind.TypeParam && u.generic_param_id != 0 {
 			let mut found_sym ?*mut middle.symbol.Symbol = null;
 			let mut found_trait []u8 = "";
+			let mut found_targs = front.aosoa.PtrList<middle.types.StType>.empty();
 			let tbs = a.gparam_trait_bounds(.{ raw = u.generic_param_id });
 			for let mut bi usize = 0; bi < (tbs.len cast usize); bi += 1 {
 				let btr front.aosoa.TypeRefId = .{ raw = a.span_get(tbs, bi) };
@@ -1205,6 +1630,12 @@ impl SemaContext {
 				if only_trait.len > 0 && !std.str.eq(bname, only_trait) {
 					continue;
 				}
+				let mut b_targs = self.resolve_typeref_gargs(btr);
+				if only_trait_args != null
+					&& !SemaContext.type_lists_eq(&b_targs, only_trait_args) {
+					b_targs.free_array();
+					continue;
+				}
 				for let mut ti usize = 0; ti < self.traits.len; ti += 1 {
 					let tdecl = self.traits.data[ti];
 					if !std.str.eq(a.trait_name(tdecl), bname) {
@@ -1216,7 +1647,11 @@ impl SemaContext {
 						if std.str.eq(a.fn_name(m), name)
 							&& (!filter_macro
 							|| a.fn_flag(m, front.aosoa.decl_flag.fn_decl.MACRO) == want_macro) {
-							if found_sym != null && !std.str.eq(found_trait, bname) {
+							if found_sym != null
+								&& (!std.str.eq(found_trait, bname)
+								|| !SemaContext.type_lists_eq(&found_targs, &b_targs)) {
+								b_targs.free_array();
+								found_targs.free_array();
 								return .{
 									sym = null,
 									is_ambiguous = true,
@@ -1227,6 +1662,7 @@ impl SemaContext {
 							let prev_self ?*mut middle.types.StType = self.current_self_ty;
 							let prev_gsubst = self.generic_subst.len;
 							self.current_self_ty = u;
+							self.push_trait_subst(tdecl, &b_targs);
 							let mgps = a.fn_generic_params(m);
 							for let mut gi usize = 0; gi < (mgps.len cast usize); gi += 1 {
 								let gp front.aosoa.GenericParamId = .{
@@ -1281,17 +1717,25 @@ impl SemaContext {
 								@of.size(middle.symbol.Symbol)
 							);
 							if raw == null {
+								b_targs.free_array();
+								found_targs.free_array();
 								return empty;
 							}
 							let ptr = raw cast *mut middle.symbol.Symbol;
 							*ptr = sym;
 							found_sym = ptr;
 							found_trait = bname;
+							found_targs.free_array();
+							found_targs = b_targs;
 							break;
 						}
 					}
 				}
+				if found_sym == null || !std.str.eq(found_trait, bname) {
+					b_targs.free_array();
+				}
 			}
+			found_targs.free_array();
 			return .{
 				sym = found_sym,
 				is_ambiguous = false,
@@ -1334,17 +1778,38 @@ impl SemaContext {
 				}
 			}
 		}
-		// Pass 2: trait impl methods (detect ambiguity across distinct traits).
+		// Pass 2: trait impl methods (detect ambiguity across distinct traits/args).
 		let mut trait_sym ?*mut middle.symbol.Symbol = null;
 		let mut trait_name_hit []u8 = "";
+		let mut trait_args_hit = front.aosoa.PtrList<middle.types.StType>.empty();
 		for let mut i usize = 0; i < self.impl_methods.len; i += 1 {
 			let e = self.impl_methods.data[i];
 			if !e.is_inherent && middle.types.eq(e.target_ty, u)
 				&& std.str.eq(a.fn_name(e.fn_decl), name)
 				&& (!filter_macro
 				|| a.fn_flag(e.fn_decl, front.aosoa.decl_flag.fn_decl.MACRO) == want_macro)
-				&& (only_trait.len == 0 || std.str.eq(e.trait_name, only_trait)) {
-				if trait_sym != null && !std.str.eq(trait_name_hit, e.trait_name) {
+				&& (only_trait.len == 0 || std.str.eq(e.trait_name, only_trait))
+				&& (only_trait_args == null
+				|| SemaContext.type_lists_eq(&e.trait_args, only_trait_args)) {
+				if trait_sym != null
+					&& (!std.str.eq(trait_name_hit, e.trait_name)
+					|| !SemaContext.type_lists_eq(&trait_args_hit, &e.trait_args)) {
+					if only_trait.len == 0 && only_trait_args == null {
+						let disamb = self.disambiguate_trait_method(
+							u,
+							name,
+							filter_macro,
+							want_macro
+						);
+						if disamb != null {
+							return .{
+								sym = disamb,
+								is_ambiguous = false,
+								conflict_a = "",
+								conflict_b = ""
+							};
+						}
+					}
 					return .{
 						sym = null,
 						is_ambiguous = true,
@@ -1354,6 +1819,7 @@ impl SemaContext {
 				}
 				trait_sym = e.sym;
 				trait_name_hit = e.trait_name;
+				trait_args_hit = e.trait_args;
 			}
 		}
 		if u.generic_origin_name.len > 0 {
@@ -1367,10 +1833,33 @@ impl SemaContext {
 				if only_trait.len > 0 && !std.str.eq(itn, only_trait) {
 					continue;
 				}
-				if trait_sym != null && std.str.eq(trait_name_hit, itn) {
+				if !self.generic_impl_matches_type(&ge, u) {
 					continue;
 				}
-				if !self.generic_impl_matches_type(&ge, u) {
+				let mut already_inst = false;
+				if trait_sym != null && std.str.eq(trait_name_hit, itn) {
+					let igps_c = self.impl_eff_gparams(imp);
+					let gcnt_c usize = if (igps_c.len cast usize) < u.generic_args.len {
+						igps_c.len cast usize
+					} else {
+						u.generic_args.len
+					};
+					let prev_sc = self.generic_subst.len;
+					for let mut gk usize = 0; gk < gcnt_c; gk += 1 {
+						let gpk front.aosoa.GenericParamId = .{
+							raw = a.span_get(igps_c, gk)
+						};
+						let _ = self.generic_subst.push(
+							&self.aosoa.arena,
+							make_type_subst(a.gparam_name(gpk), u.generic_args.data[gk])
+						);
+					}
+					let mut cand_targs = self.resolve_typeref_gargs(a.impl_trait_type(imp));
+					self.generic_subst.len = prev_sc;
+					already_inst = SemaContext.type_lists_eq(&trait_args_hit, &cand_targs);
+					cand_targs.free_array();
+				}
+				if already_inst {
 					continue;
 				}
 				let gsym = self.instantiate_generic_impl_entry(
@@ -1381,7 +1870,30 @@ impl SemaContext {
 					want_macro
 				);
 				if gsym != null {
-					if trait_sym != null && !std.str.eq(trait_name_hit, itn) {
+					let ge_targs = self.impl_methods.data[self.impl_methods.len - 1].trait_args;
+					if only_trait_args != null
+						&& !SemaContext.type_lists_eq(&ge_targs, only_trait_args) {
+						continue;
+					}
+					if trait_sym != null
+						&& (!std.str.eq(trait_name_hit, itn)
+						|| !SemaContext.type_lists_eq(&trait_args_hit, &ge_targs)) {
+						if only_trait.len == 0 && only_trait_args == null {
+							let disamb = self.disambiguate_trait_method(
+								u,
+								name,
+								filter_macro,
+								want_macro
+							);
+							if disamb != null {
+								return .{
+									sym = disamb,
+									is_ambiguous = false,
+									conflict_a = "",
+									conflict_b = ""
+								};
+							}
+						}
 						return .{
 							sym = null,
 							is_ambiguous = true,
@@ -1391,6 +1903,7 @@ impl SemaContext {
 					}
 					trait_sym = gsym;
 					trait_name_hit = itn;
+					trait_args_hit = ge_targs;
 				}
 			}
 		}
@@ -1400,6 +1913,90 @@ impl SemaContext {
 			conflict_a = "",
 			conflict_b = ""
 		}
+	}
+
+	/// Resolves an ambiguous trait method call using the active trait impl or generic fn bounds.
+	fn disambiguate_trait_method(
+		self *mut SemaContext,
+		u *mut middle.types.StType,
+		name []u8,
+		filter_macro bool,
+		want_macro bool
+	) ?*mut middle.symbol.Symbol {
+		let a *front.aosoa.AoSoAContext = self.aosoa;
+		let cur_self ?*mut middle.types.StType = self.current_self_ty;
+		if self.current_trait_name.len > 0 && cur_self != null
+			&& middle.types.eq(u, middle.types.underlying(cur_self)) {
+			let res = self.lookup_impl_method_detailed(
+				u,
+				name,
+				filter_macro,
+				want_macro,
+				self.current_trait_name,
+				&self.current_trait_args
+			);
+			if res.sym != null && !res.is_ambiguous {
+				return res.sym;
+			}
+		}
+		if self.active_fn_gparams.len > 0 {
+			let mut matched ?*mut middle.symbol.Symbol = null;
+			let mut match_count usize = 0;
+			for let mut i usize = 0; i < (self.active_fn_gparams.len cast usize); i += 1 {
+				let gp front.aosoa.GenericParamId = .{
+					raw = a.span_get(self.active_fn_gparams, i)
+				};
+				if a.gparam_kind(gp) != front.aosoa.GenericParamKind.Type {
+					continue;
+				}
+				let bounds = a.gparam_trait_bounds(gp);
+				if bounds.len == 0 {
+					continue;
+				}
+				let gp_name []u8 = a.gparam_name(gp);
+				let mut sub_ty ?*mut middle.types.StType = null;
+				for let mut si usize = self.generic_subst.len; si > 0; si -= 1 {
+					let se = self.generic_subst.data[si - 1];
+					if !se.is_const && std.str.eq(se.name, gp_name) {
+						sub_ty = se.ty;
+						break;
+					}
+				}
+				if sub_ty == null || !middle.types.eq(middle.types.underlying(sub_ty), u) {
+					continue;
+				}
+				for let mut bi usize = 0; bi < (bounds.len cast usize); bi += 1 {
+					let btr front.aosoa.TypeRefId = .{ raw = a.span_get(bounds, bi) };
+					let bpath = a.typeref_path(btr);
+					if bpath.len == 0 {
+						continue;
+					}
+					let bname []u8 = a.str(.{
+						raw = a.span_get(bpath, (bpath.len - 1) cast usize)
+					});
+					let mut b_targs = self.resolve_typeref_gargs(btr);
+					let res = self.lookup_impl_method_detailed(
+						u,
+						name,
+						filter_macro,
+						want_macro,
+						bname,
+						&b_targs
+					);
+					b_targs.free_array();
+					if res.sym != null && !res.is_ambiguous {
+						if matched != res.sym {
+							matched = res.sym;
+							match_count += 1;
+						}
+					}
+				}
+			}
+			if match_count == 1 {
+				return matched;
+			}
+		}
+		null
 	}
 
 	fn lookup_generic_impl_method(
@@ -1538,6 +2135,16 @@ impl SemaContext {
 		}
 		let is_inh = a.impl_is_inherent(imp);
 		let tr_name []u8 = if is_inh { "" } else { a.impl_trait_name(imp) };
+		let mut tr_args = front.aosoa.PtrList<middle.types.StType>.empty();
+		let mut tr_gps = front.aosoa.EMPTY_SPAN;
+		if !is_inh && tr_name.len > 0 {
+			tr_args = self.resolve_typeref_gargs(a.impl_trait_type(imp));
+			let td = self.find_trait_decl(tr_name);
+			if td.is_valid() {
+				tr_gps = a.trait_generic_params(td);
+				self.push_trait_subst(td, &tr_args);
+			}
+		}
 		let msym ?*mut middle.symbol.Symbol = self.register_impl_method(
 			u,
 			m,
@@ -1546,9 +2153,12 @@ impl SemaContext {
 			tr_name
 		);
 		if msym == null {
+			tr_args.free_array();
 			self.generic_subst.len = prev_len;
 			return null;
 		}
+		self.impl_methods.data[self.impl_methods.len - 1].trait_args = tr_args;
+		self.impl_methods.data[self.impl_methods.len - 1].trait_gparams = tr_gps;
 		if default_trait_name.len > 0 {
 			msym.is_pub = true;
 			let old_m []u8 = msym.mangled;
@@ -1572,12 +2182,21 @@ impl SemaContext {
 			let prev_self ?*mut middle.types.StType = self.current_self_ty;
 			let prev_mod ?*front.aosoa.ValList<[]u8> = self.current_mod_path;
 			let prev_imp = self.in_imported_mod;
+			let prev_tname []u8 = self.current_trait_name;
+			let prev_targs = self.current_trait_args;
+			let cur_im = self.impl_methods.data[self.impl_methods.len - 1];
 			self.current_self_ty = u;
 			self.current_mod_path = &ge.mod_path;
+			if !cur_im.is_inherent && cur_im.trait_name.len > 0 {
+				self.current_trait_name = cur_im.trait_name;
+				self.current_trait_args = cur_im.trait_args;
+			}
 			if ge.is_imported {
 				self.in_imported_mod = true;
 			}
 			self.check_fn_body(m);
+			self.current_trait_name = prev_tname;
+			self.current_trait_args = prev_targs;
 			self.in_imported_mod = prev_imp;
 			self.current_self_ty = prev_self;
 			self.current_mod_path = prev_mod;
