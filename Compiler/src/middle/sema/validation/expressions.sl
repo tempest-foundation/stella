@@ -935,7 +935,8 @@ impl SemaContext {
 							sym = sym,
 							fn_type = fn_type,
 							call = call,
-							raw_args = raw_args
+							raw_args = raw_args,
+							self_ty = self.current_self_ty
 						};
 						let _ = self.deferred_macro_calls.push(&a.arena, entry);
 						return;
@@ -1014,6 +1015,7 @@ impl SemaContext {
 		let prev_fixed = self.macro_fixed_argc;
 		let prev_loop = self.checking_loop;
 		let prev_subst = self.generic_subst.len;
+		let prev_self_ty ?*mut middle.types.StType = self.current_self_ty;
 		let prev_has_macro_loc = self.has_macro_call_loc;
 		let prev_macro_loc = self.macro_call_loc;
 		let ret *mut middle.types.StType = fn_type.return_type();
@@ -1024,10 +1026,13 @@ impl SemaContext {
 			self.local_scope_min_depth = caller_scope_depth;
 		}
 		let _ = self.scopes.enter();
+		let macro_self ?*mut middle.types.StType = self.find_macro_self_ty(sym);
+		if macro_self != null {
+			self.current_self_ty = macro_self;
+		}
 		self.push_macro_substitutions(sym);
-		let count = a.fn_generic_params(fd).len cast usize;
 		if self.generic_subst.len > prev_subst {
-			self.bind_const_parameters(self.generic_subst.len - count, a.fn_loc(fd));
+			self.bind_const_parameters(prev_subst, a.fn_loc(fd));
 		}
 		self.in_yield_scope = true;
 		self.current_yield_ty = ret;
@@ -1082,6 +1087,7 @@ impl SemaContext {
 		self.scopes.leave();
 		self.local_scope_min_depth = prev_local_min;
 		self.generic_subst.len = prev_subst;
+		self.current_self_ty = prev_self_ty;
 		self.checking_loop = prev_loop;
 		self.macro_varargs = prev_variadic;
 		self.macro_fixed_argc = prev_fixed;
@@ -3991,6 +3997,191 @@ impl SemaContext {
 						front.aosoa.ValList<[]u8>.empty();
 					let is_chain = extract_member_chain(a, lhs, &chain);
 					if is_chain && chain.len >= 2 && self.scopes.lookup(chain.data[0]) == null {
+						let trait_hit []u8 = self.resolve_trait_chain(&chain, chain.len - 1);
+						if trait_hit.len > 0 && arg_len >= 1 {
+							let mname []u8 = chain.data[chain.len - 1];
+							let arg0 front.aosoa.ExprId = .{ raw = a.span_get(args, 0) };
+							let arg0_ty *mut middle.types.StType = self.check_expr(arg0, null);
+							if !middle.types.is_ty.poison(arg0_ty) {
+								let mut tbase *mut middle.types.StType =
+									middle.types.underlying(arg0_ty);
+								if tbase.kind == middle.types.TypeKind.Pointer {
+									tbase = middle.types.underlying(tbase.base_type());
+								}
+								let tres = self.lookup_impl_method_detailed(
+									tbase,
+									mname,
+									true,
+									is_macro_call,
+									trait_hit
+								);
+								let mut tsym ?*mut middle.symbol.Symbol = tres.sym;
+								if tsym != null && tbase.kind == .TypeParam
+									&& tsym.fn_decl.is_valid()
+									&& a.fn_generic_params(tsym.fn_decl).len > 0 {
+									let prev_self ?*mut middle.types.StType = self.current_self_ty;
+									self.current_self_ty = tbase;
+									let inst_t = self.instantiate_generic_fn(
+										tsym,
+										args,
+										a.expr_generic_args(lhs),
+										expected,
+										a.expr_span(e)
+									);
+									self.current_self_ty = prev_self;
+									if inst_t != null {
+										tsym = inst_t;
+									}
+								}
+								if tsym == null {
+									for let mut gi usize = 0; gi < self.generic_methods.len
+										&& tsym == null; gi += 1 {
+										let gme = self.generic_methods.data[gi];
+										if !gme.is_inherent
+											&& std.str.eq(gme.trait_name, trait_hit)
+											&& middle.types.eq(gme.target_ty, tbase)
+											&& std.str.eq(a.fn_name(gme.fn_decl), mname)
+											&& a.fn_flag(
+												gme.fn_decl,
+												front.aosoa.decl_flag.fn_decl.MACRO
+											) == is_macro_call {
+											let prev_self ?*mut middle.types.StType =
+												self.current_self_ty;
+											self.current_self_ty = tbase;
+											let mut osym = middle.symbol.Symbol.new(
+												.Fn,
+												mname,
+												a.fn_loc(gme.fn_decl)
+											);
+											osym.fn_decl = gme.fn_decl;
+											osym.mod_path = gme.mod_path;
+											osym.is_imported = gme.is_imported;
+											osym.is_pub = true;
+											tsym = self.instantiate_generic_fn(
+												&osym,
+												args,
+												a.expr_generic_args(lhs),
+												expected,
+												a.expr_span(e)
+											);
+											self.current_self_ty = prev_self;
+											break;
+										}
+									}
+								}
+								if tsym != null {
+									let tu *mut middle.types.StType = middle.types.underlying(
+										self.symbol_type(tsym)
+									);
+									if tu.kind == middle.types.TypeKind.Function {
+										a.set_expr_flag(
+											e,
+											front.aosoa.expr_flag.is_call.METHOD,
+											false
+										);
+										self.check_macro_call_sigil(is_macro_call, tsym, eloc);
+										a.set_expr_sema_sym(lhs, tsym cast *opaque);
+										a.set_expr_sema_ty(
+											lhs,
+											self.symbol_type(tsym) cast *opaque
+										);
+										let exp_a = tu.fn_params.len;
+										let min_a = if tsym.fn_decl.is_valid() {
+											self.min_required_args(tsym.fn_decl)
+										} else {
+											exp_a
+										};
+										if (!tu.fn_variadic
+											&& (arg_len < min_a || arg_len > exp_a))
+											|| (tu.fn_variadic && arg_len < min_a) {
+											report.call_arity(
+												self,
+												e,
+												tsym,
+												arg_len,
+												if arg_len < min_a { min_a } else { exp_a },
+												0,
+												tu.fn_variadic
+											);
+											chain.free_array();
+											return finalize_call_const_check(
+												self,
+												e,
+												tu.return_type()
+											);
+										}
+										for let mut i usize = 0; i < arg_len; i += 1 {
+											let mut pty ?*mut middle.types.StType = null;
+											if i < tu.fn_params.len {
+												pty = tu.fn_params.data[i];
+											}
+											let ae front.aosoa.ExprId = .{
+												raw = a.span_get(args, i)
+											};
+											let aty *mut middle.types.StType = self.check_expr(
+												ae,
+												pty
+											);
+											if pty != null && !middle.types.is_ty.poison(aty)
+												&& !middle.types.is_ty.assignable(pty, aty) {
+												report.mismatch.argument(
+													self,
+													ae,
+													i,
+													i,
+													tsym,
+													pty,
+													aty
+												);
+											}
+										}
+										if tsym.fn_decl.is_valid() && arg_len < exp_a {
+											self.materialize_default_args(
+												e,
+												tsym,
+												tu,
+												arg_len,
+												0
+											);
+										}
+										if tsym.fn_decl.is_valid()
+											&& a.fn_flag(
+												tsym.fn_decl,
+												front.aosoa.decl_flag.fn_decl.MACRO
+											) {
+											let prev_ms = self.current_self_ty;
+											self.current_self_ty = tbase;
+											let def_args = a.expr_default_args(e);
+											let mut comb front.aosoa.ValList<u32> =
+												front.aosoa.ValList<u32>.empty();
+											for let mut ai usize = 0; ai < arg_len; ai += 1 {
+												let _ = comb.push(
+													&a.arena,
+													a.span_get(args, ai)
+												);
+											}
+											for let mut di usize = 0;
+												di < (def_args.len cast usize); di += 1 {
+												let _ = comb.push(
+													&a.arena,
+													a.span_get(def_args, di)
+												);
+											}
+											let comb_sp = a.push_u32_span(comb.data[0..comb.len]);
+											comb.free_array();
+											self.check_macro_expansion(tsym, tu, e, comb_sp);
+											self.current_self_ty = prev_ms;
+										}
+										chain.free_array();
+										return finalize_call_const_check(
+											self,
+											e,
+											tu.return_type()
+										);
+									}
+								}
+							}
+						}
 						let mut qsym ?*mut middle.symbol.Symbol = self.lookup_qualified(
 							&chain,
 							chain.len
@@ -4430,21 +4621,46 @@ impl SemaContext {
 								base_u = eu;
 							}
 						}
-						let mut msym ?*mut middle.symbol.Symbol = self.lookup_impl_method_filtered(
+						let mres = self.lookup_impl_method_detailed(
 							base_u,
 							mem_name,
 							true,
-							is_macro_call
+							is_macro_call,
+							""
 						);
+						if mres.is_ambiguous {
+							let mut mb [220]u8;
+							let mut mp usize = 0;
+							put.buf.str(&mb[0], &mp, 220, "ambiguous method `");
+							put.buf.str(&mb[0], &mp, 220, mem_name);
+							put.buf.str(&mb[0], &mp, 220, "` from traits `");
+							put.buf.str(&mb[0], &mp, 220, mres.conflict_a);
+							put.buf.str(&mb[0], &mp, 220, "` and `");
+							put.buf.str(&mb[0], &mp, 220, mres.conflict_b);
+							put.buf.str(&mb[0], &mp, 220, "`; disambiguate with `");
+							put.buf.str(&mb[0], &mp, 220, mres.conflict_a);
+							put.buf.str(&mb[0], &mp, 220, ".");
+							put.buf.str(&mb[0], &mp, 220, mem_name);
+							put.buf.str(&mb[0], &mp, 220, "(...)`");
+							front.log.report(
+								self.diag,
+								front.log.Level.Error,
+								eloc,
+								mb[0..mp],
+								front.log.DiagCode.InvalidCall
+							);
+							return self.tx.poison_t;
+						}
+						let mut msym ?*mut middle.symbol.Symbol = mres.sym;
 						if msym != null && base_u.kind == .TypeParam && msym.fn_decl.is_valid()
 							&& a.fn_generic_params(msym.fn_decl).len > 0 {
 							let prev_self ?*mut middle.types.StType = self.current_self_ty;
 							self.current_self_ty = base_u;
 							let mprms = a.fn_params(msym.fn_decl);
 							let mut call_args = args;
-							if mprms.len > 0 && std.str.eq(
-								a.param_name(.{ raw = a.span_get(mprms, 0) }),
-								"self"
+							if mprms.len > 0 && SemaContext.is_receiver_param_type(
+								self.resolve_type(a.param_ty(.{ raw = a.span_get(mprms, 0) })),
+								base_u
 							) {
 								let mut all_args = front.aosoa.ValList<u32>.empty();
 								let _ = all_args.push(&a.arena, rcv_expr.raw);
@@ -4504,10 +4720,13 @@ impl SemaContext {
 									osym.is_pub = gme.is_pub;
 									let mprms = a.fn_params(gme.fn_decl);
 									let mut call_args = args;
-									if !is_assoc_rcv && mprms.len > 0 && std.str.eq(
-										a.param_name(.{ raw = a.span_get(mprms, 0) }),
-										"self"
-									) {
+									if !is_assoc_rcv && mprms.len > 0
+										&& SemaContext.is_receiver_param_type(
+											self.resolve_type(
+												a.param_ty(.{ raw = a.span_get(mprms, 0) })
+											),
+											base_u
+										) {
 										let mut all_args = front.aosoa.ValList<u32>.empty();
 										let _ = all_args.push(&a.arena, rcv_expr.raw);
 										for let mut ai usize = 0; ai < arg_len; ai += 1 {
@@ -4636,10 +4855,13 @@ impl SemaContext {
 												&& a.impl_trait_name(imp).len > 0);
 											let mprms = a.fn_params(m);
 											let mut call_args = args;
-											if !is_assoc_rcv && mprms.len > 0 && std.str.eq(
-												a.param_name(.{ raw = a.span_get(mprms, 0) }),
-												"self"
-											) {
+											if !is_assoc_rcv && mprms.len > 0
+												&& SemaContext.is_receiver_param_type(
+													self.resolve_type(
+														a.param_ty(.{ raw = a.span_get(mprms, 0) })
+													),
+													base_u
+												) {
 												let mut all_args = front.aosoa.ValList<u32>.empty();
 												let _ = all_args.push(&a.arena, rcv_expr.raw);
 												for let mut ai usize = 0; ai < arg_len; ai += 1 {
@@ -4668,7 +4890,6 @@ impl SemaContext {
 								}
 							}
 						}
-						let mut used_ufcs = false;
 						if msym == null {
 							let fidx_c isize = if base_u.kind == middle.types.TypeKind.Struct
 								|| base_u.kind == middle.types.TypeKind.Union {
@@ -4681,49 +4902,7 @@ impl SemaContext {
 								&& (fidx_c cast usize) < base_u.field_is_pub.len
 								&& !base_u.field_is_pub.data[fidx_c cast usize];
 							let has_field = fidx_c >= 0 && !priv_field;
-							let mut ufsym ?*mut middle.symbol.Symbol = null;
-							if !has_field {
-								// UFCS fallback: module, scope, or type/trait module
-								let cmp ?*front.aosoa.ValList<[]u8> = self.current_mod_path;
-								if cmp != null {
-									ufsym = self.lookup_ufcs_in_mod_or_parents(
-										cmp,
-										mem_name,
-										is_macro_call
-									);
-								}
-								if ufsym == null {
-									let mut si = self.scopes.scopes.len;
-									for si > 0 && ufsym == null {
-										si -= 1;
-										let sc *middle.symbol.Scope = self.scopes.scopes.data[si];
-										for let mut sj usize = 0; sj < sc.entries.len; sj += 1 {
-											let cand *mut middle.symbol.Symbol =
-												sc.entries.data[sj];
-											if cand.kind == middle.symbol.SymKind.Fn
-												&& std.str.eq(cand.simple, mem_name) {
-												let cand_is_macro = cand.fn_decl.is_valid()
-													&& a.fn_flag(
-														cand.fn_decl,
-														front.aosoa.decl_flag.fn_decl.MACRO
-													);
-												if cand_is_macro == is_macro_call {
-													ufsym = cand;
-													break;
-												}
-											}
-										}
-									}
-								}
-								if ufsym == null {
-									ufsym = self.lookup_ufcs_for_type(
-										base_u,
-										mem_name,
-										is_macro_call
-									);
-								}
-							}
-							if ufsym == null && priv_field {
+							if priv_field {
 								let mut tb [64]u8;
 								let tstr []u8 = middle.types.format(base_u, &tb[0], 64);
 								let mut mb [160]u8;
@@ -4742,113 +4921,7 @@ impl SemaContext {
 								);
 								return self.tx.poison_t;
 							}
-							if ufsym != null {
-								if ufsym.kind == middle.symbol.SymKind.Fn {
-									// Check for UFCS ambiguity among overloads in current scopes
-									let mut match_cnt usize = 0;
-									for let mut si usize = 0; si < self.scopes.scopes.len; si += 1 {
-										let sc *middle.symbol.Scope = self.scopes.scopes.data[si];
-										for let mut sj usize = 0; sj < sc.entries.len; sj += 1 {
-											let cand *middle.symbol.Symbol = sc.entries.data[sj];
-											if cand.kind == middle.symbol.SymKind.Fn
-												&& std.str.eq(
-													cand.simple,
-													mem_name
-												) {
-												let cand_is_macro = cand.fn_decl.is_valid()
-													&& a.fn_flag(
-														cand.fn_decl,
-														front.aosoa.decl_flag.fn_decl.MACRO
-													);
-												if cand_is_macro != is_macro_call {
-													continue;
-												}
-												let cu *mut middle.types.StType =
-													middle.types.underlying(
-														self.symbol_type(cand)
-													);
-												if cu.kind
-													== middle.types.TypeKind.Function
-													&& (if cand.fn_decl.is_valid() {
-														self.fn_accepts_arg_count(
-															cand.fn_decl,
-															cu.fn_variadic,
-															arg_len + 1
-														)
-													} else {
-														cu.fn_params.len == arg_len + 1
-													}) {
-													match_cnt += 1;
-												}
-											}
-										}
-									}
-								if match_cnt >= 2 {
-									let mut all_untyped = arg_len > 0;
-									for let mut ai usize = 0; ai < arg_len; ai += 1 {
-										let ae front.aosoa.ExprId = .{
-											raw = a.span_get(args, ai)
-										};
-										if ae.is_null()
-											|| (a.expr_kind(ae) != front.aosoa.ExprKind.IntLit
-											&& a.expr_kind(ae) != front.aosoa.ExprKind.FloatLit) {
-											all_untyped = false;
-											break;
-										}
-									}
-									if all_untyped {
-										let mut mb [160]u8;
-										let mut mp usize = 0;
-										put.buf.str(
-											&mb[0],
-											&mp,
-											160,
-											"ambiguous call to overloaded function `"
-										);
-										put.buf.str(&mb[0], &mp, 160, mem_name);
-										put.buf.str(&mb[0], &mp, 160, "` via UFCS");
-										front.log.report(
-							self.diag,
-											front.log.Level.Error,
-											eloc,
-											mb[0..mp],
-											front.log.DiagCode.InvalidCall
-										);
-										return self.tx.poison_t;
-									}
-								}
-								if ufsym.fn_decl.is_valid()
-									&& a.fn_generic_params(ufsym.fn_decl).len > 0 {
-									let mut all_args front.aosoa.ValList<u32> =
-										front.aosoa.ValList<u32>.empty();
-									let _ = all_args.push(&self.aosoa.arena, rcv_expr.raw);
-									for let mut ai usize = 0; ai < arg_len; ai += 1 {
-										let _ = all_args.push(
-											&self.aosoa.arena,
-											a.span_get(args, ai)
-										);
-									}
-									let all_sp front.aosoa.SpanU32 = a.push_u32_span(
-										all_args.data[0..all_args.len]
-									);
-									all_args.free_array();
-									let inst_uf ?*mut middle.symbol.Symbol =
-										self.ufcs_generic_fn(
-										ufsym,
-										all_sp,
-										lhs_gargs,
-										expected,
-										a.expr_span(e)
-									);
-									if inst_uf != null {
-										ufsym = inst_uf;
-									}
-								}
-								msym = ufsym;
-								used_ufcs = true;
-								}
-							}
-							if msym == null && !has_field {
+							if !has_field {
 								msym = self.lookup_impl_method_filtered(
 									base_u,
 									mem_name,
@@ -4931,88 +5004,107 @@ impl SemaContext {
 										is_assoc = true;
 									}
 								}
-								if used_ufcs && !is_assoc && mu.fn_params.len > 0 {
+								if !is_assoc {
+									if mu.fn_params.len == 0
+										|| !SemaContext.is_receiver_param_type(
+											mu.fn_params.data[0],
+											base_u
+										) {
+										let mut tb [64]u8;
+										let tstr []u8 = middle.types.format(base_u, &tb[0], 64);
+										let mut mb [200]u8;
+										let mut mp usize = 0;
+										put.buf.str(&mb[0], &mp, 200, "`");
+										put.buf.str(&mb[0], &mp, 200, mem_name);
+										put.buf.str(
+											&mb[0],
+											&mp,
+											200,
+											"` is an associated function, not a method; call as `"
+										);
+										put.buf.str(&mb[0], &mp, 200, tstr);
+										put.buf.str(&mb[0], &mp, 200, ".");
+										put.buf.str(&mb[0], &mp, 200, mem_name);
+										put.buf.str(&mb[0], &mp, 200, "(...)`");
+										front.log.report(
+											self.diag,
+											front.log.Level.Error,
+											eloc,
+											mb[0..mp],
+											front.log.DiagCode.InvalidCall
+										);
+										return self.tx.poison_t;
+									}
 									let p0u *mut middle.types.StType =
 										middle.types.underlying(mu.fn_params.data[0]);
 									let rcv_u *mut middle.types.StType =
 										middle.types.underlying(recv_ty);
 									if p0u.kind == middle.types.TypeKind.Pointer
-										&& rcv_u.kind != middle.types.TypeKind.Pointer {
-										let rcv_k = a.expr_kind(rcv_expr);
-										let is_lval_kind bool = rcv_k
-											== front.aosoa.ExprKind.Ident || rcv_k
-											== front.aosoa.ExprKind.Member
-											|| rcv_k == front.aosoa.ExprKind.Deref
-											|| rcv_k == front.aosoa.ExprKind.Index;
-										if !is_lval_kind {
-											let mut mb [160]u8;
+										&& p0u.is_mutable {
+										if rcv_u.kind == middle.types.TypeKind.Pointer {
+											if !rcv_u.is_mutable {
+												let mut mb [200]u8;
+												let mut mp usize = 0;
+												put.buf.str(
+													&mb[0],
+													&mp,
+													200,
+													"cannot call `*mut Self` method `"
+												);
+												put.buf.str(&mb[0], &mp, 200, mem_name);
+												put.buf.str(
+													&mb[0],
+													&mp,
+													200,
+													"` through immutable pointer"
+												);
+												front.log.report.note(
+													self.diag,
+													front.log.Level.Error,
+													eloc,
+													mb[0..mp],
+													front.log.DiagCode.InvalidCall,
+													"method declared here",
+													msym.loc
+												);
+												return self.tx.poison_t;
+											}
+										} else if !is_ty.assignable_lvalue(self, rcv_expr) {
+											let rcv_k = a.expr_kind(rcv_expr);
+											let is_place = rcv_k == .Ident || rcv_k == .Member
+												|| rcv_k == .TupleIndex || rcv_k == .Deref
+												|| rcv_k == .Index;
+											let mut mb [200]u8;
 											let mut mp usize = 0;
 											put.buf.str(
 												&mb[0],
 												&mp,
-												160,
-												"no matching function for UFCS call to `"
+												200,
+												"cannot call `*mut Self` method `"
 											);
-											put.buf.str(&mb[0], &mp, 160, mem_name);
-											put.buf.str(&mb[0], &mp, 160, "`");
-											let mut nb [128]u8;
-											let mut np usize = 0;
-											put.buf.str(
-												&nb[0],
-												&np,
-												128,
-												"receiver is an rvalue temporary and "
-											);
-											put.buf.str(
-												&nb[0],
-												&np,
-												128,
-												"cannot be auto-referenced"
-											);
+											put.buf.str(&mb[0], &mp, 200, mem_name);
+											if is_place {
+												put.buf.str(
+													&mb[0],
+													&mp,
+													200,
+													"` on immutable or temporary place"
+												);
+											} else {
+												put.buf.str(
+													&mb[0],
+													&mp,
+													200,
+													"` on rvalue temporary"
+												);
+											}
 											front.log.report.note(
 												self.diag,
 												front.log.Level.Error,
 												eloc,
 												mb[0..mp],
 												front.log.DiagCode.InvalidCall,
-												nb[0..np],
-												msym.loc
-											);
-											return self.tx.poison_t;
-										}
-										if p0u.is_mutable
-											&& !is_ty.assignable_lvalue(self, rcv_expr) {
-											let mut mb [160]u8;
-											let mut mp usize = 0;
-											put.buf.str(
-												&mb[0],
-												&mp,
-												160,
-												"no matching function for UFCS call to `"
-											);
-											put.buf.str(&mb[0], &mp, 160, mem_name);
-											put.buf.str(&mb[0], &mp, 160, "`");
-											let mut nb [128]u8;
-											let mut np usize = 0;
-											put.buf.str(
-												&nb[0],
-												&np,
-												128,
-												"receiver is immutable and cannot be "
-											);
-											put.buf.str(
-												&nb[0],
-												&np,
-												128,
-												"passed to mutable pointer parameter"
-											);
-											front.log.report.note(
-												self.diag,
-												front.log.Level.Error,
-												eloc,
-												mb[0..mp],
-												front.log.DiagCode.InvalidCall,
-												nb[0..np],
+												"receiver must be a mutable lvalue",
 												msym.loc
 											);
 											return self.tx.poison_t;
@@ -5188,7 +5280,10 @@ impl SemaContext {
 									}
 									let comb_sp = a.push_u32_span(comb.data[0..comb.len]);
 									comb.free_array();
+									let prev_ms ?*mut middle.types.StType = self.current_self_ty;
+									self.current_self_ty = base_u;
 									self.check_macro_expansion(msym, mu, e, comb_sp);
+									self.current_self_ty = prev_ms;
 								}
 								return finalize_call_const_check(self, e, mu.return_type());
 							}

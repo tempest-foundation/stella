@@ -1639,3 +1639,170 @@ pub fn main() u8 {
 	s.get!() cast u8
 }
 ' "cannot invoke non-macro with"
+
+expect_sema_err "no_ufcs_free_fn" '
+struct S { pub x i32 }
+fn helper(s *S) i32 { s.x }
+pub fn main() u8 {
+	let s S = .{ x = 1 };
+	s.helper() cast u8
+}
+' "no field or method"
+
+expect_sema_err "assoc_fn_not_method" '
+struct S { pub x i32 }
+impl S {
+	pub fn init(v i32) Self { .{ x = v } }
+}
+pub fn main() u8 {
+	let s S = .{ x = 1 };
+	let _ = s.init(2);
+	0
+}
+' "is an associated function, not a method"
+
+expect_sema_err "mut_method_on_immut_lval" '
+struct S { pub x i32 }
+impl S { pub fn inc(s *mut Self) { s.x += 1; } }
+pub fn main() u8 {
+	let s S = .{ x = 1 };
+	s.inc();
+	0
+}
+' "immutable or temporary place"
+
+expect_sema_err "mut_macro_on_immut_lval" '
+struct S { pub x i32 }
+impl S { pub macro inc(s *mut Self) { s.x += 1; } }
+pub fn main() u8 {
+	let s S = .{ x = 1 };
+	s.inc!();
+	0
+}
+' "immutable or temporary place"
+
+expect_sema_err "mut_method_on_rvalue" '
+struct S { pub x i32 }
+impl S {
+	pub fn make() Self { .{ x = 1 } }
+	pub fn inc(s *mut Self) { s.x += 1; }
+}
+pub fn main() u8 {
+	S.make().inc();
+	0
+}
+' "rvalue temporary"
+
+expect_sema_err "mut_macro_on_rvalue" '
+struct S { pub x i32 }
+impl S {
+	pub fn make() Self { .{ x = 1 } }
+	pub macro inc(s *mut Self) { s.x += 1; }
+}
+pub fn main() u8 {
+	S.make().inc!();
+	0
+}
+' "rvalue temporary"
+
+expect_sema_err "mut_method_on_rvalue_field" '
+struct Inner { pub x i32 }
+impl Inner { pub fn inc(s *mut Self) { s.x += 1; } }
+struct Outer { pub inner Inner }
+fn make() Outer { .{ inner = .{ x = 1 } } }
+pub fn main() u8 {
+	make().inner.inc();
+	0
+}
+' "immutable or temporary place"
+
+expect_sema_err "mut_method_on_rvalue_array_elem" '
+struct Inner { pub x i32 }
+impl Inner { pub fn inc(s *mut Self) { s.x += 1; } }
+fn make_arr() [2]Inner { [.{ x = 1 }, .{ x = 2 }] }
+pub fn main() u8 {
+	make_arr()[0].inc();
+	0
+}
+' "immutable or temporary place"
+
+expect_sema_err "mut_method_through_immut_ptr" '
+struct S { pub x i32 }
+impl S { pub fn inc(s *mut Self) { s.x += 1; } }
+pub fn main() u8 {
+	let mut s S = .{ x = 1 };
+	let p *S = &s;
+	p.inc();
+	0
+}
+' "through immutable pointer"
+
+expect_sema_err "mut_method_through_immut_ptr_field" '
+struct Inner { pub x i32 }
+impl Inner { pub fn inc(s *mut Self) { s.x += 1; } }
+struct Outer { pub inner Inner }
+pub fn main() u8 {
+	let mut o Outer = .{ inner = .{ x = 1 } };
+	let p *Outer = &o;
+	p.inner.inc();
+	0
+}
+' "immutable or temporary place"
+
+expect_sema_err "addr_of_rvalue_no_mut_bypass_type" '
+struct S { pub x i32 }
+impl S {
+	pub fn make() Self { .{ x = 1 } }
+	pub fn inc(s *mut Self) { s.x += 1; }
+}
+pub fn main() u8 {
+	S.inc(&S.make());
+	0
+}
+' "cannot convert immutable pointer to mutable pointer"
+
+expect_sema_err "addr_of_rvalue_no_mut_bypass_trait" '
+trait T { fn inc(s *mut Self); }
+struct S { pub x i32 }
+impl S { pub fn make() Self { .{ x = 1 } } }
+impl T for S { pub fn inc(s *mut Self) { s.x += 1; } }
+pub fn main() u8 {
+	T.inc(&S.make());
+	0
+}
+' "E_TYPE_MISMATCH"
+
+expect_sema_err "addr_of_rvalue_field_no_mut_bypass" '
+struct Inner { pub x i32 }
+impl Inner { pub fn inc(s *mut Self) { s.x += 1; } }
+struct Outer { pub inner Inner }
+fn make() Outer { .{ inner = .{ x = 1 } } }
+pub fn main() u8 {
+	Inner.inc(&make().inner);
+	0
+}
+' "cannot convert immutable pointer to mutable pointer"
+
+expect_sema_err "trait_macro_override_forbidden" '
+trait T {
+	fn push(s *mut Self, v i32);
+	pub macro push(s *mut Self, a i32, b i32) { s.push(a + b); }
+}
+struct S { pub x i32 }
+impl T for S {
+	pub fn push(s *mut Self, v i32) { s.x += v; }
+	pub macro push(s *mut Self, a i32, b i32) { s.push(a * b); }
+}
+' "cannot override trait macro"
+
+expect_sema_err "ambiguous_trait_methods" '
+trait A { fn foo(s *Self) i32; }
+trait B { fn foo(s *Self) i32; }
+struct S { pub x i32 }
+impl A for S { pub fn foo(s *Self) i32 { s.x } }
+impl B for S { pub fn foo(s *Self) i32 { s.x + 1 } }
+pub fn main() u8 {
+	let s S = .{ x = 1 };
+	s.foo() cast u8
+}
+' "ambiguous method"

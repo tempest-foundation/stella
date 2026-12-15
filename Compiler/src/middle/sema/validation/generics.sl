@@ -11,106 +11,112 @@ import "middle/types.sl";
 import "std/mem.sl";
 import "std/str.sl";
 
-/// Executes `register_impl_method`.
-pub fn register_impl_method(
-	self *mut SemaContext,
-	target_ty ?*mut middle.types.StType,
-	fn_d front.aosoa.FnDeclId,
-	mod_path ?*front.aosoa.ValList<[]u8>
-) ?*mut middle.symbol.Symbol {
-	let a *mut front.aosoa.AoSoAContext = self.aosoa;
-	if fn_d.is_null() || target_ty == null || a.fn_generic_params(fn_d).len > 0 {
-		return null;
-	}
-	let prev_self ?*mut middle.types.StType = self.current_self_ty;
-	self.current_self_ty = target_ty;
-
-	let mut ptypes front.aosoa.PtrList<middle.types.StType> =
-		front.aosoa.PtrList<middle.types.StType>.empty();
-	let prev_mod ?*front.aosoa.ValList<[]u8> = self.current_mod_path;
-	if mod_path != null && mod_path.len > 0 {
-		self.current_mod_path = mod_path;
-	}
-	let params = a.fn_params(fn_d);
-	for let mut i usize = 0; i < (params.len cast usize); i += 1 {
-		let pid front.aosoa.ParamId = .{ raw = a.span_get(params, i) };
-		let _ = ptypes.push(&self.aosoa.arena, self.resolve_type(a.param_ty(pid)));
-	}
-	let ret_tr = a.fn_ret(fn_d);
-	let rty *mut middle.types.StType = if ret_tr.is_valid() {
-		self.resolve_type(ret_tr)
-	} else {
-		self.tx.unit_t
-	};
-	self.current_mod_path = prev_mod;
-	let fty *mut middle.types.StType = self.tx.function_of(
-		ptypes,
-		rty,
-		a.fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.VARIADIC),
-		middle.types.AbiKind.Stella
-	);
-	fty.is_pure = attr.pure(self.diag, a, a.fn_attrs(fn_d), a.fn_loc(fn_d), false);
-	let fn_disc attr.DiscardAttrInfo = attr.discard(null, a, a.fn_attrs(fn_d), false);
-	fty.allows_discard = fn_disc.kind == attr.DiscardAttrKind.Allow;
-	fty.no_discard = fn_disc.kind == attr.DiscardAttrKind.Require;
-	fty.no_discard_msg = fn_disc.msg;
-	ptypes.free_array();
-
-	self.current_self_ty = prev_self;
-
-	let fname []u8 = a.fn_name(fn_d);
-	let mut mangled []u8 = "";
-	if target_ty.generic_args.len == 0 {
-		let mut mpath front.aosoa.ValList<[]u8> = front.aosoa.ValList<[]u8>.empty();
-		if mod_path != null {
-			for let mut k usize = 0; k < mod_path.len; k += 1 {
-				let _ = mpath.push(&self.aosoa.arena, mod_path.data[k]);
-			}
+impl SemaContext {
+	/// Registers a non-generic method or macro from an `impl` block or trait default.
+	pub fn register_impl_method(
+		self *mut SemaContext,
+		target_ty ?*mut middle.types.StType,
+		fn_d front.aosoa.FnDeclId,
+		mod_path ?*front.aosoa.ValList<[]u8>,
+		is_inherent bool,
+		trait_name []u8
+	) ?*mut middle.symbol.Symbol {
+		let a *mut front.aosoa.AoSoAContext = self.aosoa;
+		if fn_d.is_null() || target_ty == null || a.fn_generic_params(fn_d).len > 0 {
+			return null;
 		}
-		let _ = mpath.push(&self.aosoa.arena, target_ty.name);
-		mangled = middle.symbol.mangle.fn_with_sig(a, &mpath, fname, fty, a.fn_attrs(fn_d));
-		mpath.free_array();
-	} else {
-		mangled = self.mangle_method_name(mod_path, target_ty, fname);
-	}
-	let mut sym middle.symbol.Symbol = middle.symbol.Symbol.new(
-		middle.symbol.SymKind.Fn,
-		fname,
-		a.fn_loc(fn_d)
-	);
-	sym.mangled = mangled;
-	sym.ty = fty;
-	sym.fn_decl = fn_d;
-	sym.is_pub = a.fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.PUB);
-	if mod_path != null {
-		sym.mod_path = *mod_path;
-	}
+		let prev_self ?*mut middle.types.StType = self.current_self_ty;
+		self.current_self_ty = target_ty;
 
-	let raw ?*mut u8 = front.aosoa.arena_mem.try_alloc(
-		&self.aosoa.arena,
-		@of.size(middle.symbol.Symbol)
-	);
-	if raw == null {
-		return null;
-	}
-	let ptr *mut middle.symbol.Symbol = raw cast *mut middle.symbol.Symbol;
-	*ptr = sym;
-	let entry ImplMethodEntry = .{
-		target_ty = target_ty,
-		fn_decl = fn_d,
-		sym = ptr,
-		mod_path = if mod_path != null {
-			*mod_path
+		let mut ptypes front.aosoa.PtrList<middle.types.StType> =
+			front.aosoa.PtrList<middle.types.StType>.empty();
+		let prev_mod ?*front.aosoa.ValList<[]u8> = self.current_mod_path;
+		if mod_path != null && mod_path.len > 0 {
+			self.current_mod_path = mod_path;
+		}
+		let params = a.fn_params(fn_d);
+		for let mut i usize = 0; i < (params.len cast usize); i += 1 {
+			let pid front.aosoa.ParamId = .{ raw = a.span_get(params, i) };
+			let _ = ptypes.push(&self.aosoa.arena, self.resolve_type(a.param_ty(pid)));
+		}
+		let ret_tr = a.fn_ret(fn_d);
+		let rty *mut middle.types.StType = if ret_tr.is_valid() {
+			self.resolve_type(ret_tr)
 		} else {
-			front.aosoa.ValList<[]u8>.empty()
-		},
-		generic_params = front.aosoa.EMPTY_SPAN,
-		in_entry_mod = !self.in_imported_mod
-	};
-	if !self.impl_methods.push(&self.aosoa.arena, entry) {
-		return null;
+			self.tx.unit_t
+		};
+		self.current_mod_path = prev_mod;
+		let fty *mut middle.types.StType = self.tx.function_of(
+			ptypes,
+			rty,
+			a.fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.VARIADIC),
+			middle.types.AbiKind.Stella
+		);
+		fty.is_pure = attr.pure(self.diag, a, a.fn_attrs(fn_d), a.fn_loc(fn_d), false);
+		let fn_disc attr.DiscardAttrInfo = attr.discard(null, a, a.fn_attrs(fn_d), false);
+		fty.allows_discard = fn_disc.kind == attr.DiscardAttrKind.Allow;
+		fty.no_discard = fn_disc.kind == attr.DiscardAttrKind.Require;
+		fty.no_discard_msg = fn_disc.msg;
+		ptypes.free_array();
+
+		self.current_self_ty = prev_self;
+
+		let fname []u8 = a.fn_name(fn_d);
+		let mut mangled []u8 = "";
+		if target_ty.generic_args.len == 0 {
+			let mut mpath front.aosoa.ValList<[]u8> = front.aosoa.ValList<[]u8>.empty();
+			if mod_path != null {
+				for let mut k usize = 0; k < mod_path.len; k += 1 {
+					let _ = mpath.push(&self.aosoa.arena, mod_path.data[k]);
+				}
+			}
+			let _ = mpath.push(&self.aosoa.arena, target_ty.name);
+			mangled = middle.symbol.mangle.fn_with_sig(a, &mpath, fname, fty, a.fn_attrs(fn_d));
+			mpath.free_array();
+		} else {
+			mangled = self.mangle_method_name(mod_path, target_ty, fname);
+		}
+		let mut sym middle.symbol.Symbol = middle.symbol.Symbol.new(
+			middle.symbol.SymKind.Fn,
+			fname,
+			a.fn_loc(fn_d)
+		);
+		sym.mangled = mangled;
+		sym.ty = fty;
+		sym.fn_decl = fn_d;
+		sym.is_pub = a.fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.PUB);
+		if mod_path != null {
+			sym.mod_path = *mod_path;
+		}
+
+		let raw ?*mut u8 = front.aosoa.arena_mem.try_alloc(
+			&self.aosoa.arena,
+			@of.size(middle.symbol.Symbol)
+		);
+		if raw == null {
+			return null;
+		}
+		let ptr *mut middle.symbol.Symbol = raw cast *mut middle.symbol.Symbol;
+		*ptr = sym;
+		let entry ImplMethodEntry = .{
+			target_ty = target_ty,
+			fn_decl = fn_d,
+			sym = ptr,
+			mod_path = if mod_path != null {
+				*mod_path
+			} else {
+				front.aosoa.ValList<[]u8>.empty()
+			},
+			generic_params = front.aosoa.EMPTY_SPAN,
+			in_entry_mod = !self.in_imported_mod,
+			is_inherent = is_inherent,
+			trait_name = trait_name
+		};
+		if !self.impl_methods.push(&self.aosoa.arena, entry) {
+			return null;
+		}
+		ptr
 	}
-	ptr
 }
 
 fn is_concrete_inferred(t ?*mut middle.types.StType) bool {
@@ -321,44 +327,26 @@ pub mod infer {
 	}
 }
 
-/// Executes `instantiate_generic_fn` (instantiate generic fn).
-pub fn instantiate_generic_fn(
-	self *mut SemaContext,
-	origin_sym ?*middle.symbol.Symbol,
-	arg_exprs front.aosoa.SpanU32,
-	explicit_gargs front.aosoa.SpanU32,
-	expected ?*mut middle.types.StType,
-	call_span front.log.SourceSpan
-) ?*mut middle.symbol.Symbol {
-	generic_fn_inst_core(
-		self,
-		origin_sym,
-		arg_exprs,
-		explicit_gargs,
-		expected,
-		call_span,
-		false
-	)
-}
-
-/// Instantiates a generic function or macro for UFCS, allowing auto-ref/deref on arg 0.
-pub fn ufcs_generic_fn(
-	self *mut SemaContext,
-	origin_sym ?*middle.symbol.Symbol,
-	arg_exprs front.aosoa.SpanU32,
-	explicit_gargs front.aosoa.SpanU32,
-	expected ?*mut middle.types.StType,
-	call_span front.log.SourceSpan
-) ?*mut middle.symbol.Symbol {
-	generic_fn_inst_core(
-		self,
-		origin_sym,
-		arg_exprs,
-		explicit_gargs,
-		expected,
-		call_span,
-		true
-	)
+impl SemaContext {
+	/// Executes `instantiate_generic_fn` (instantiate generic fn).
+	pub fn instantiate_generic_fn(
+		self *mut SemaContext,
+		origin_sym ?*middle.symbol.Symbol,
+		arg_exprs front.aosoa.SpanU32,
+		explicit_gargs front.aosoa.SpanU32,
+		expected ?*mut middle.types.StType,
+		call_span front.log.SourceSpan
+	) ?*mut middle.symbol.Symbol {
+		generic_fn_inst_core(
+			self,
+			origin_sym,
+			arg_exprs,
+			explicit_gargs,
+			expected,
+			call_span,
+			false
+		)
+	}
 }
 
 fn generic_fn_inst_core(
@@ -837,7 +825,12 @@ fn generic_fn_inst_core(
 		self.flushing_deferred_macros = true;
 		for let mut di usize = saved_deferred; di < self.deferred_macro_calls.len; di += 1 {
 			let dm = self.deferred_macro_calls.data[di];
+			let prev_dm_self ?*mut middle.types.StType = self.current_self_ty;
+			if dm.self_ty != null {
+				self.current_self_ty = dm.self_ty;
+			}
 			self.check_macro_expansion(dm.sym, dm.fn_type, dm.call, dm.raw_args);
+			self.current_self_ty = prev_dm_self;
 		}
 		self.flushing_deferred_macros = prev_flushing;
 		self.deferred_macro_calls.len = saved_deferred;
@@ -883,8 +876,46 @@ impl SemaContext {
 		null
 	}
 
+	/// Returns the `Self` type for an `impl`/`trait` macro symbol, or null for free macros.
+	pub fn find_macro_self_ty(
+		self *Self,
+		sym *middle.symbol.Symbol
+	) ?*mut middle.types.StType {
+		for let mut i usize = 0; i < self.impl_methods.len; i += 1 {
+			let entry = self.impl_methods.data[i];
+			if (entry.sym cast *middle.symbol.Symbol) == sym {
+				return entry.target_ty;
+			}
+		}
+		let inst ?*GenericFnInst = self.find_fn_specialization(sym);
+		if inst != null {
+			return inst.self_ty;
+		}
+		null
+	}
+
 	/// Makes the resolved substitutions available for a macro body.
 	pub fn push_macro_substitutions(self *mut Self, sym *middle.symbol.Symbol) {
+		let a *front.aosoa.AoSoAContext = self.aosoa;
+		for let mut i usize = 0; i < self.impl_methods.len; i += 1 {
+			let entry = self.impl_methods.data[i];
+			if (entry.sym cast *middle.symbol.Symbol) == sym {
+				let gparams = entry.generic_params;
+				let count usize = if (gparams.len cast usize) < entry.target_ty.generic_args.len {
+					gparams.len cast usize
+				} else {
+					entry.target_ty.generic_args.len
+				};
+				for let mut k usize = 0; k < count; k += 1 {
+					let gp front.aosoa.GenericParamId = .{ raw = a.span_get(gparams, k) };
+					let _ = self.generic_subst.push(
+						&self.aosoa.arena,
+						make_type_subst(a.gparam_name(gp), entry.target_ty.generic_args.data[k])
+					);
+				}
+				break;
+			}
+		}
 		let inst ?*GenericFnInst = self.find_fn_specialization(sym);
 		if inst != null {
 			for let mut i usize = 0; i < inst.substitutions.len; i += 1 {
@@ -1210,7 +1241,12 @@ impl SemaContext {
 		self.flushing_deferred_macros = true;
 		for let mut di usize = saved_deferred; di < self.deferred_macro_calls.len; di += 1 {
 			let dm = self.deferred_macro_calls.data[di];
+			let prev_dm_self ?*mut middle.types.StType = self.current_self_ty;
+			if dm.self_ty != null {
+				self.current_self_ty = dm.self_ty;
+			}
 			self.check_macro_expansion(dm.sym, dm.fn_type, dm.call, dm.raw_args);
+			self.current_self_ty = prev_dm_self;
 		}
 		self.flushing_deferred_macros = prev_flushing;
 		self.deferred_macro_calls.len = saved_deferred;

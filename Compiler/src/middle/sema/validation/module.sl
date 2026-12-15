@@ -202,7 +202,12 @@ impl SemaContext {
 		self.flushing_deferred_macros = true;
 		for let mut di usize = saved_deferred; di < self.deferred_macro_calls.len; di += 1 {
 			let dm = self.deferred_macro_calls.data[di];
+			let prev_dm_self ?*mut middle.types.StType = self.current_self_ty;
+			if dm.self_ty != null {
+				self.current_self_ty = dm.self_ty;
+			}
 			self.check_macro_expansion(dm.sym, dm.fn_type, dm.call, dm.raw_args);
+			self.current_self_ty = prev_dm_self;
 		}
 		self.flushing_deferred_macros = prev_flushing;
 		self.deferred_macro_calls.len = saved_deferred;

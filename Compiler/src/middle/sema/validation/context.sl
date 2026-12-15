@@ -41,7 +41,11 @@ pub struct ImplMethodEntry {
 	/// Stores the `generic_params` field (generic params).
 	pub generic_params front.aosoa.SpanU32,
 	/// True when the owning `impl` block belongs to the entry module.
-	pub in_entry_mod bool
+	pub in_entry_mod bool,
+	/// True for inherent `impl` methods; false for trait `impl` methods.
+	pub is_inherent bool,
+	/// Trait name when `is_inherent` is false; empty otherwise.
+	pub trait_name []u8
 }
 
 /// Represents a generic method registered on a concrete `impl` block (inherent or trait).
@@ -55,7 +59,23 @@ pub struct GenericMethodEntry {
 	/// True when registered from an imported module.
 	pub is_imported bool,
 	/// True when accessible from outside the owning module.
-	pub is_pub bool
+	pub is_pub bool,
+	/// True for inherent `impl` methods; false for trait `impl` methods.
+	pub is_inherent bool,
+	/// Trait name when `is_inherent` is false; empty otherwise.
+	pub trait_name []u8
+}
+
+/// Result of looking up a method or macro on a type, including trait ambiguity info.
+pub struct MethodLookupResult {
+	/// Resolved method symbol, or null if not found or ambiguous.
+	pub sym ?*mut middle.symbol.Symbol,
+	/// True when two or more traits provide a matching method with no inherent override.
+	pub is_ambiguous bool,
+	/// First conflicting trait name when `is_ambiguous` is true.
+	pub conflict_a []u8,
+	/// Second conflicting trait name when `is_ambiguous` is true.
+	pub conflict_b []u8
 }
 
 /// Represents the `GenericImplEntry` data structure.
@@ -123,7 +143,9 @@ pub struct DeferredMacroCall {
 	/// Call expression ID.
 	pub call front.aosoa.ExprId,
 	/// Call arguments span.
-	pub raw_args front.aosoa.SpanU32
+	pub raw_args front.aosoa.SpanU32,
+	/// Active `Self` type for impl/trait macros, or null for free macros.
+	pub self_ty ?*mut middle.types.StType
 }
 
 /// Stores the module path where a trait declaration lives.
@@ -503,11 +525,22 @@ pub mod is_ty {
 			.Ident => {
 				let path = ctx.aosoa.expr_path(e);
 				if path.len == 1 {
-					let sym ?*middle.symbol.Symbol = ctx.scopes.lookup(
-						ctx.aosoa.str(.{ raw = ctx.aosoa.span_get(path, 0) })
-					);
+					let name []u8 = ctx.aosoa.str(.{ raw = ctx.aosoa.span_get(path, 0) });
+					let sym ?*middle.symbol.Symbol = ctx.scopes.lookup(name);
 					if sym != null {
 						return sym.is_mutable;
+					}
+					let cmp ?*front.aosoa.ValList<[]u8> = ctx.current_mod_path;
+					if cmp != null {
+						let msym ?*middle.symbol.Symbol = ctx.lookup_in_mod_or_parents(cmp, name);
+						if msym != null {
+							return msym.is_mutable;
+						}
+					}
+				} else if path.len > 1 {
+					let qsym ?*middle.symbol.Symbol = ctx.lookup_qualified_span(path, path.len);
+					if qsym != null {
+						return qsym.is_mutable;
 					}
 				}
 				let ssym ?*opaque = ctx.aosoa.expr_sema_sym(e);
@@ -515,7 +548,7 @@ pub mod is_ty {
 					let gsym = ssym cast *middle.symbol.Symbol;
 					return gsym.is_mutable;
 				}
-				return true;
+				return false;
 			}
 			.Deref => {
 				let lt *mut middle.types.StType = ctx.check_expr(ctx.aosoa.expr_lhs(e), null);

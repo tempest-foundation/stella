@@ -2698,16 +2698,24 @@ fi
 "$compiler" "$work_dir/priv_impl_user.sl" --opt.base=perf.high "--build.output=$work_dir/priv_impl_user_bin"
 "$work_dir/priv_impl_user_bin"
 
-# UFCS macro calls disambiguate from same-name methods via '!' and search type/trait modules
-cat > "$work_dir/ufcs_macro_lib.sl" << 'EOF'
-mod ufcs_macro_lib;
+# Trait/impl macros, type-based receivers, single-eval macro mutation, precedence & Trait.method
+cat > "$work_dir/impl_trait_macros_lib.sl" << 'EOF'
+mod impl_trait_macros_lib;
 
 pub trait Acc {
 	fn push(self *mut Self, v i32);
+
+	pub macro push(self *mut Self, a i32, b i32) {
+		self.push(a + b);
+	}
 }
 
-pub macro push<A Acc>(acc *mut A, a i32, b i32) {
-	acc.push(a + b);
+pub trait Alpha {
+	fn tag(v *Self) i32;
+}
+
+pub trait Beta {
+	fn tag(v *Self) i32;
 }
 
 pub mod sub {
@@ -2715,46 +2723,131 @@ pub mod sub {
 		pub total i32
 	}
 
-	impl ufcs_macro_lib.Acc for Sum {
+	impl impl_trait_macros_lib.Acc for Sum {
 		pub fn push(self *mut Self, v i32) {
 			self.total += v;
 		}
 	}
 }
 EOF
-cat > "$work_dir/ufcs_macro_user.sl" << 'EOF'
-import "./ufcs_macro_lib.sl";
+cat > "$work_dir/impl_trait_macros_user.sl" << 'EOF'
+import "./impl_trait_macros_lib.sl";
 
 struct LocalAcc {
 	total i32
 }
 
-impl ufcs_macro_lib.Acc for LocalAcc {
+impl impl_trait_macros_lib.Acc for LocalAcc {
 	pub fn push(self *mut Self, v i32) {
 		self.total += v;
 	}
 }
 
-struct Box {
-	v i32
+struct Box<T> {
+	val T
 }
 
-impl Box {
-	pub fn get(self *Self) i32 {
-		self.v
+const let BoxI32 type = Box<i32>;
+
+impl<T> Box<T> {
+	pub fn get(b *Box<T>) T {
+		b.val
+	}
+
+	pub macro get_twice(b *Self) T {
+		b.val
 	}
 }
 
-macro get(b *Box) i32 {
-	b.v * 2
+impl BoxI32 {
+	pub fn alias_val(a *BoxI32) i32 {
+		a.val
+	}
 }
 
-fn push_generic<A ufcs_macro_lib.Acc>(a *mut A) {
+struct Builder {
+	x i32
+}
+
+impl Builder {
+	pub fn new() Self {
+		.{ x = 1 }
+	}
+
+	pub fn add(b Self, d i32) Self {
+		.{ x = b.x + d }
+	}
+
+	pub fn peek(b *Self) i32 {
+		b.x
+	}
+}
+
+struct Counter {
+	n i32
+}
+
+impl Counter {
+	pub fn bump(c *mut Self) {
+		c.n += 1;
+	}
+
+	pub macro bump_twice(c *mut Self) {
+		c.n += 1;
+		c.n += 1;
+	}
+}
+
+struct Holder {
+	pub c Counter
+}
+
+struct Dual {
+	v i32
+}
+
+impl impl_trait_macros_lib.Alpha for Dual {
+	pub fn tag(d *Self) i32 {
+		d.v + 10
+	}
+}
+
+impl impl_trait_macros_lib.Beta for Dual {
+	pub fn tag(d *Self) i32 {
+		d.v + 20
+	}
+}
+
+struct Overridden {
+	v i32
+}
+
+impl impl_trait_macros_lib.Alpha for Overridden {
+	pub fn tag(o *Self) i32 {
+		o.v + 100
+	}
+}
+
+impl Overridden {
+	pub fn tag(o *Self) i32 {
+		o.v + 1
+	}
+}
+
+let mut next_calls i32 = 0;
+
+fn next_idx() usize {
+	let idx = next_calls cast usize;
+	next_calls += 1;
+	idx
+}
+
+fn push_generic<A impl_trait_macros_lib.Acc>(a *mut A) {
 	a.push!(10, 5);
 }
 
 pub fn main() u8 {
-	let mut s ufcs_macro_lib.sub.Sum = .{ total = 0 };
+	let mut s impl_trait_macros_lib.sub.Sum = .{ total = 0 };
 	s.push(1);
 	s.push!(2, 3);
 	if s.total != 6 {
@@ -2766,12 +2859,50 @@ pub fn main() u8 {
 	if la.total != 24 {
 		return 2;
 	}
-	let b Box = .{ v = 21 };
-	if b.get() != 21 || b.get!() != 42 {
+	// Type-based receiver (not named self), generic Box<T> spelling, and alias
+	let b Box<i32> = .{ val = 21 };
+	if b.get() != 21 || Box<i32>.get(&b) != 21 || b.get_twice!() != 21 || b.alias_val() != 21 {
 		return 3;
+	}
+	// By-value Self chaining + read-only *Self on rvalue temporary
+	if Builder.new().add(4).add(5).peek() != 10 {
+		return 4;
+	}
+	// Single-eval + original place mutation via *mut Self macro and immutable *mut binding
+	let mut c Counter = .{ n = 0 };
+	c.bump_twice!();
+	if c.n != 2 {
+		return 5;
+	}
+	let p *mut Counter = &c;
+	p.bump();
+	p.bump_twice!();
+	if c.n != 5 {
+		return 6;
+	}
+	let mut h Holder = .{ c = .{ n = 10 } };
+	let hp *mut Holder = &h;
+	hp.c.bump_twice!();
+	if h.c.n != 12 {
+		return 7;
+	}
+	let mut arr [2]Counter = [.{ n = 0 }, .{ n = 0 }];
+	next_calls = 0;
+	arr[next_idx()].bump_twice!();
+	if next_calls != 1 || arr[0].n != 2 || arr[1].n != 0 {
+		return 8;
+	}
+	// Inherent wins over trait; Trait.method disambiguates two traits
+	let ov Overridden = .{ v = 5 };
+	if ov.tag() != 6 || impl_trait_macros_lib.Alpha.tag(&ov) != 105 {
+		return 9;
+	}
+	let d Dual = .{ v = 3 };
+	if impl_trait_macros_lib.Alpha.tag(&d) != 13 || impl_trait_macros_lib.Beta.tag(&d) != 23 {
+		return 10;
 	}
 	0
 }
 EOF
-"$compiler" "$work_dir/ufcs_macro_user.sl" "--build.output=$work_dir/ufcs_macro_user_bin"
-"$work_dir/ufcs_macro_user_bin"
+"$compiler" "$work_dir/impl_trait_macros_user.sl" "--build.output=$work_dir/impl_trait_macros_user_bin"
+"$work_dir/impl_trait_macros_user_bin"

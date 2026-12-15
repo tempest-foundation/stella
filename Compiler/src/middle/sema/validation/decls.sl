@@ -955,6 +955,10 @@ impl SemaContext {
 											tm
 										) };
 										let rname []u8 = a.fn_name(req);
+										let req_is_macro = a.fn_flag(
+											req,
+											front.aosoa.decl_flag.fn_decl.MACRO
+										);
 										let mut found front.aosoa.FnDeclId =
 											front.aosoa.null_id.decl.FN;
 										let im_len = (imethods.len cast usize);
@@ -963,10 +967,40 @@ impl SemaContext {
 												imethods,
 												im
 											) };
-											if std.str.eq(a.fn_name(cand), rname) {
+											if std.str.eq(a.fn_name(cand), rname)
+												&& a.fn_flag(
+													cand,
+													front.aosoa.decl_flag.fn_decl.MACRO
+												) == req_is_macro {
 												found = cand;
 												break;
 											}
+										}
+										if req_is_macro {
+											if found.is_valid() {
+												let mut mb [200]u8;
+												let mut mp usize = 0;
+												put.buf.str(
+													&mb[0],
+													&mp,
+													200,
+													"cannot override trait macro `"
+												);
+												put.buf.str(&mb[0], &mp, 200, rname);
+												put.buf.str(&mb[0], &mp, 200, "` of trait `");
+												put.buf.str(&mb[0], &mp, 200, tname);
+												put.buf.str(&mb[0], &mp, 200, "`");
+												front.log.report.note(
+													self.diag,
+													front.log.Level.Error,
+													a.fn_loc(found),
+													mb[0..mp],
+													.TraitUnknownMethod,
+													"trait macro declared here",
+													a.fn_loc(req)
+												);
+											}
+											continue;
 										}
 										if found.is_null() {
 											if a.fn_body(req).is_null() {
@@ -1140,6 +1174,10 @@ impl SemaContext {
 											im
 										) };
 										let imd_name []u8 = a.fn_name(imd);
+										let imd_is_macro = a.fn_flag(
+											imd,
+											front.aosoa.decl_flag.fn_decl.MACRO
+										);
 										let mut in_tr = false;
 										let tm_len = (tmethods.len cast usize);
 										for let mut tm usize = 0; tm < tm_len; tm += 1 {
@@ -1147,7 +1185,11 @@ impl SemaContext {
 												tmethods,
 												tm
 											) };
-											if std.str.eq(a.fn_name(tmd), imd_name) {
+											if std.str.eq(a.fn_name(tmd), imd_name)
+												&& a.fn_flag(
+													tmd,
+													front.aosoa.decl_flag.fn_decl.MACRO
+												) == imd_is_macro {
 												in_tr = true;
 												break;
 											}
@@ -1197,7 +1239,9 @@ impl SemaContext {
 										},
 										is_imported = is_imported,
 										is_pub = a.fn_flag(md, front.aosoa.decl_flag.fn_decl.PUB)
-											|| (!is_inh && tname.len > 0)
+											|| (!is_inh && tname.len > 0),
+										is_inherent = is_inh,
+										trait_name = if is_inh { "" } else { tname }
 									};
 									let _ = self.generic_methods.push(&self.aosoa.arena, gme);
 									continue;
@@ -1205,7 +1249,9 @@ impl SemaContext {
 								let msym ?*mut middle.symbol.Symbol = self.register_impl_method(
 									target_ty,
 									md,
-									mod_path
+									mod_path,
+									is_inh,
+									if is_inh { "" } else { tname }
 								);
 								if msym != null && !is_inh && tname.len > 0 {
 									let mut mpath front.aosoa.ValList<[]u8> =
@@ -1242,6 +1288,10 @@ impl SemaContext {
 												continue;
 											}
 											let rname []u8 = a.fn_name(req);
+											let req_is_macro = a.fn_flag(
+												req,
+												front.aosoa.decl_flag.fn_decl.MACRO
+											);
 											let mut found = false;
 											let im_len = (imethods.len cast usize);
 											for let mut im usize = 0; im < im_len; im += 1 {
@@ -1249,7 +1299,11 @@ impl SemaContext {
 													imethods,
 													im
 												) };
-												if std.str.eq(a.fn_name(cand), rname) {
+												if std.str.eq(a.fn_name(cand), rname)
+													&& a.fn_flag(
+														cand,
+														front.aosoa.decl_flag.fn_decl.MACRO
+													) == req_is_macro {
 													found = true;
 													break;
 												}
@@ -1265,7 +1319,9 @@ impl SemaContext {
 															front.aosoa.ValList<[]u8>.empty()
 														},
 														is_imported = is_imported,
-														is_pub = true
+														is_pub = true,
+														is_inherent = false,
+														trait_name = tname
 													};
 													let _ = self.generic_methods.push(
 														&self.aosoa.arena,
@@ -1277,7 +1333,9 @@ impl SemaContext {
 													self.register_impl_method(
 														target_ty,
 														req,
-														mod_path
+														mod_path,
+														false,
+														tname
 													);
 												if msym != null {
 													msym.is_pub = true;

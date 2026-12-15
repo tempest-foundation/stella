@@ -427,8 +427,9 @@ pub mod parse_type {
 			for !p.at(front.token.TokenKind.RBrace) && !p.at(front.token.TokenKind.Eof) {
 				let (mattrs, mattr_loc) = p.parse_attributes();
 				let _ = p.accept(front.token.TokenKind.KwPub);
-				if !p.at(front.token.TokenKind.KwFn) {
-					p.report_expected("'fn' inside trait");
+				let is_macro = p.at(front.token.TokenKind.KwMacro);
+				if !p.at(front.token.TokenKind.KwFn) && !is_macro {
+					p.report_expected("'fn' or 'macro' inside trait");
 					p.consume();
 					continue;
 				}
@@ -440,6 +441,7 @@ pub mod parse_type {
 				}
 				let mname []u8 = p.consume().text;
 				let fn_d = p.aosoa.alloc_fn_decl(mname, mloc);
+				p.aosoa.set_fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.MACRO, is_macro);
 				p.aosoa.set_fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.PUB, true);
 				p.aosoa.set_fn_attrs(fn_d, mattrs, mattr_loc);
 				parse_type.fn_signature(p, fn_d);
@@ -456,7 +458,20 @@ pub mod parse_type {
 						);
 					}
 				}
-				if p.at(front.token.TokenKind.LBrace) {
+				if is_macro {
+					if p.at(front.token.TokenKind.Semicolon) {
+						front.log.report(
+							p.diag,
+							front.log.Level.Error,
+							mloc,
+							"trait macro must have a body",
+							front.log.DiagCode.ParseExpectedToken
+						);
+						p.consume();
+					} else {
+						p.aosoa.set_fn_body(fn_d, parse_stmt.block(p));
+					}
+				} else if p.at(front.token.TokenKind.LBrace) {
 					p.aosoa.set_fn_body(fn_d, parse_stmt.block(p));
 				} else {
 					p.expect(front.token.TokenKind.Semicolon, "';'");
