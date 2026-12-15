@@ -365,9 +365,11 @@ When a noun or subsystem prefix repeats across a cohesive group of declarations 
 constants or 3+ related functions, types, or macros), prefer moving them into a nested `mod` /
 `pub mod` or submodule instead of repeating the prefix in every name.
 
-Keep names flat when a nested module would hurt ergonomics or UFCS, or when the shared prefix or
-postfix is a verb, preposition, or modifier rather than a domain namespace (for example `is_ok`,
-`is_err`, `unwrap_or`, `unwrap_err`, `from_raw`, `to_owned`, `get_mut`).
+Keep names flat when a nested module would hurt ergonomics, or when the shared prefix or postfix is
+a verb, preposition, or modifier rather than a domain namespace (for example `is_ok`, `is_err`,
+`unwrap_or`, `unwrap_err`, `from_raw`, `to_owned`, `get_mut`). Put type and trait operations in
+`impl` or `trait` blocks—any `fn` or `macro` whose first parameter has type `Self`, `*Self`, or
+`*mut Self` supports dot-chaining (`x.method()`).
 
 ```stella
 // BAD
@@ -390,10 +392,13 @@ pub mod top {
 	pub fn span(id TopDeclId) Span { ... }
 }
 
-// ALSO GOOD (verb/preposition prefixes and UFCS-friendly helpers stay flat)
-pub fn is_ok<T, E>(res Result<T, E>) bool { ... }
-pub fn is_err<T, E>(res Result<T, E>) bool { ... }
-pub fn unwrap_or<T, E>(res Result<T, E>, default T) T { ... }
+// ALSO GOOD (type operations in `impl`, with flat verb/preposition names)
+impl<T, E> Result<T, E> {
+	pub fn is_ok(self Self) bool { ... }
+	pub fn is_err(self Self) bool { ... }
+	pub fn unwrap_or(self Self, default T) T { ... }
+	pub macro try(self Self) T { ... }
+}
 ```
 
 ## Type inference and shorthand literals
