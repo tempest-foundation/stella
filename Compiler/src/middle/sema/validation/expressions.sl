@@ -3267,52 +3267,149 @@ impl SemaContext {
 				let lhs = a.expr_lhs(e);
 				let rhs = a.expr_rhs(e);
 				if !is_ty.assignable_lvalue(self, lhs) {
-					if lhs.is_valid() && a.expr_kind(lhs) == front.aosoa.ExprKind.Ident
-						&& a.expr_path(lhs).len == 1 {
-						let lhsp = a.expr_path(lhs);
-						let name0 []u8 = a.str(.{ raw = a.span_get(lhsp, 0) });
-						let asym ?*middle.symbol.Symbol = self.scopes.lookup(name0);
-						if asym != null {
-							if asym.kind == middle.symbol.SymKind.Param {
-							let mut mb [160]u8;
-							let mut mp usize = 0;
-							put.buf.str(&mb[0], &mp, 160, "cannot assign to immutable parameter `");
-							put.buf.str(&mb[0], &mp, 160, name0);
-							put.buf.str(&mb[0], &mp, 160, "`");
-							let mut fb [128]u8;
-							let mut fp usize = 0;
-							put.buf.str(&fb[0], &fp, 128, "replace with `mut ");
-							put.buf.str(&fb[0], &fp, 128, name0);
-							put.buf.str(&fb[0], &fp, 128, "`");
-							let mut rb [96]u8;
-							let mut rp usize = 0;
-							put.buf.str(&rb[0], &rp, 96, "mut ");
-							put.buf.str(&rb[0], &rp, 96, name0);
-							report_mutability_edit(
-								self.diag,
-								eloc,
-								mb[0..mp],
-								"parameter declared here",
-								asym.loc,
-								fb[0..fp],
-								rb[0..rp],
-								asym.loc
-							);
-						} else {
-							let mut mb [160]u8;
-							let mut mp usize = 0;
-							put.buf.str(&mb[0], &mp, 160, "cannot assign to immutable binding `");
-							put.buf.str(&mb[0], &mp, 160, name0);
-							put.buf.str(&mb[0], &mp, 160, "`");
-							front.log.report(
-							self.diag,
-								front.log.Level.Error,
-								eloc,
-								mb[0..mp],
-								front.log.DiagCode.ImmutableAssignment
-							);
+					let mut reported_immut = false;
+					if lhs.is_valid() {
+						match a.expr_kind(lhs) {
+							.Ident => {
+								let lhsp = a.expr_path(lhs);
+								if lhsp.len == 1 {
+									let name0 []u8 = a.str(.{ raw = a.span_get(lhsp, 0) });
+									let asym ?*middle.symbol.Symbol = self.scopes.lookup(name0);
+									if asym != null {
+										reported_immut = true;
+										if asym.kind == middle.symbol.SymKind.Param {
+											let mut mb [160]u8;
+											let mut mp usize = 0;
+											put.buf.str(
+												&mb[0],
+												&mp,
+												160,
+												"cannot assign to immutable parameter `"
+											);
+											put.buf.str(&mb[0], &mp, 160, name0);
+											put.buf.str(&mb[0], &mp, 160, "`");
+											let mut fb [128]u8;
+											let mut fp usize = 0;
+											put.buf.str(&fb[0], &fp, 128, "replace with `mut ");
+											put.buf.str(&fb[0], &fp, 128, name0);
+											put.buf.str(&fb[0], &fp, 128, "`");
+											let mut rb [96]u8;
+											let mut rp usize = 0;
+											put.buf.str(&rb[0], &rp, 96, "mut ");
+											put.buf.str(&rb[0], &rp, 96, name0);
+											report_mutability_edit(
+												self.diag,
+												eloc,
+												mb[0..mp],
+												"parameter declared here",
+												asym.loc,
+												fb[0..fp],
+												rb[0..rp],
+												asym.loc
+											);
+										} else {
+											let mut mb [160]u8;
+											let mut mp usize = 0;
+											put.buf.str(
+												&mb[0],
+												&mp,
+												160,
+												"cannot assign to immutable binding `"
+											);
+											put.buf.str(&mb[0], &mp, 160, name0);
+											put.buf.str(&mb[0], &mp, 160, "`");
+											front.log.report(
+												self.diag,
+												front.log.Level.Error,
+												eloc,
+												mb[0..mp],
+												front.log.DiagCode.ImmutableAssignment
+											);
+										}
+									}
+								} else if lhsp.len > 1 {
+									let qsym ?*middle.symbol.Symbol = self.lookup_qualified_span(
+										lhsp,
+										lhsp.len
+									);
+									if qsym != null && !qsym.is_mutable {
+										reported_immut = true;
+										front.log.report(
+											self.diag,
+											front.log.Level.Error,
+											eloc,
+											"cannot assign to immutable binding",
+											front.log.DiagCode.ImmutableAssignment
+										);
+									}
+								}
+							}
+							.Deref => {
+								let sty ?*opaque = a.expr_sema_ty(a.expr_lhs(lhs));
+								if sty != null {
+									let inner_u = middle.types.underlying(
+										(sty mutcast) cast *mut middle.types.StType
+									);
+									if inner_u.kind == middle.types.TypeKind.Pointer
+										&& !inner_u.is_mutable {
+										reported_immut = true;
+										front.log.report(
+											self.diag,
+											front.log.Level.Error,
+											eloc,
+											"cannot assign through immutable pointer",
+											front.log.DiagCode.ImmutableAssignment
+										);
+									}
+								}
+							}
+							.Index | .Member | .TupleIndex => {
+								let base = a.expr_lhs(lhs);
+								let sty ?*opaque = a.expr_sema_ty(base);
+								if sty != null {
+									let inner_u = middle.types.underlying(
+										(sty mutcast) cast *mut middle.types.StType
+									);
+									if inner_u.kind == middle.types.TypeKind.Pointer
+										&& !inner_u.is_mutable {
+										reported_immut = true;
+										front.log.report(
+											self.diag,
+											front.log.Level.Error,
+											eloc,
+											"cannot assign through immutable pointer",
+											front.log.DiagCode.ImmutableAssignment
+										);
+									} else if inner_u.kind == middle.types.TypeKind.Slice
+										&& !inner_u.is_mutable {
+										reported_immut = true;
+										front.log.report(
+											self.diag,
+											front.log.Level.Error,
+											eloc,
+											"cannot assign through immutable slice",
+											front.log.DiagCode.ImmutableAssignment
+										);
+									} else if !middle.types.is_ty.poison(inner_u) {
+										let bk = a.expr_kind(base);
+										if bk == .Ident || bk == .Deref || bk == .Index
+											|| bk == .Member || bk == .TupleIndex {
+											reported_immut = true;
+											front.log.report(
+												self.diag,
+												front.log.Level.Error,
+												eloc,
+												"cannot assign to immutable lvalue",
+												front.log.DiagCode.ImmutableAssignment
+											);
+										}
+									}
+								}
+							}
+							_ => {}
 						}
-					} else {
+					}
+					if !reported_immut {
 						front.log.report(
 							self.diag,
 							front.log.Level.Error,
@@ -3320,7 +3417,6 @@ impl SemaContext {
 							"left-hand side of assignment is not a valid lvalue",
 							front.log.DiagCode.InvalidAssignment
 						);
-					}
 					}
 				}
 				let mut lt *mut middle.types.StType = self.check_expr(lhs, null);

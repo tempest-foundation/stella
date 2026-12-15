@@ -1964,3 +1964,49 @@ fn f(y i64) {
 	soma = { let _ i32 = soma; y };
 }
 ' "assignment type mismatch"
+
+expect_sema_err "immutable_ptr_deref_assign" '
+fn f(p *i32) {
+	*p = 1;
+}
+' "E_IMMUTABLE_ASSIGNMENT"
+
+expect_sema_err "immutable_ptr_deref_compound_assign" '
+fn f(p *i32) {
+	*p += 1;
+}
+' "E_IMMUTABLE_ASSIGNMENT"
+
+expect_sema_err "immutable_slice_index_assign" '
+fn f(s []i32) {
+	s[0] = 1;
+}
+' "E_IMMUTABLE_ASSIGNMENT"
+
+expect_sema_err "immutable_ptr_member_assign" '
+struct S { x i32 }
+fn f(p *S) {
+	p.x = 1;
+}
+' "E_IMMUTABLE_ASSIGNMENT"
+
+expect_sema_err "immutable_array_index_assign" '
+fn f() {
+	let arr [2]i32 = [1, 2];
+	arr[0] = 3;
+}
+' "E_IMMUTABLE_ASSIGNMENT"
+
+expect_sema_err "immutable_struct_member_assign" '
+struct S { x i32 }
+fn f() {
+	let s S = .{ x = 1 };
+	s.x = 2;
+}
+' "E_IMMUTABLE_ASSIGNMENT"
+
+expect_sema_err "non_lvalue_assign" '
+fn f() {
+	1 = 2;
+}
+' "E_INVALID_ASSIGNMENT"
