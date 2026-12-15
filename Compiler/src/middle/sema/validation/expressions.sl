@@ -1699,17 +1699,24 @@ impl SemaContext {
 		if e.is_null() {
 			return self.tx.unit_t;
 		}
-		let mut ty *mut middle.types.StType = self.check_expr_inner(e, expected);
+		let eff_expected ?*mut middle.types.StType = if expected != null
+			&& (expected.kind == middle.types.TypeKind.IntLit
+			|| expected.kind == middle.types.TypeKind.FloatLit) {
+			null
+		} else {
+			expected
+		};
+		let mut ty *mut middle.types.StType = self.check_expr_inner(e, eff_expected);
 		self.aosoa.set_expr_sema_ty(e, ty cast *opaque);
-		if expected != null {
+		if eff_expected != null {
 			if (ty.kind == .IntLit || ty.kind == .FloatLit)
 				&& sema_numeric_compatible(
 					self.aosoa,
-					expected,
+					eff_expected,
 					ty.kind == middle.types.TypeKind.FloatLit
 				) {
-				self.bind_inferred_lit(e, expected);
-				ty = expected;
+				self.bind_inferred_lit(e, eff_expected);
+				ty = eff_expected;
 			}
 		}
 		if (ty.kind == .IntLit || ty.kind == .FloatLit)
@@ -3026,10 +3033,16 @@ impl SemaContext {
 					lt = self.check_expr(lhs, op_expected);
 					rt = self.check_expr(rhs, lt);
 				}
+				if lt.kind == middle.types.TypeKind.IntLit
+					|| lt.kind == middle.types.TypeKind.FloatLit {
+					let refreshed ?*opaque = a.expr_sema_ty(lhs);
+					if refreshed != null {
+						lt = (refreshed mutcast) cast *mut middle.types.StType;
+					}
+				}
 				if op_expected == null
 					&& (lt.kind == middle.types.TypeKind.IntLit
 					|| lt.kind == middle.types.TypeKind.FloatLit) {
-					rt = self.check_expr(rhs, null);
 					if rt.kind != middle.types.TypeKind.IntLit
 						&& rt.kind != middle.types.TypeKind.FloatLit
 						&& !middle.types.is_ty.poison(rt) {
@@ -3321,6 +3334,12 @@ impl SemaContext {
 					);
 				}
 				let mut rt *mut middle.types.StType = self.check_expr(rhs, lt);
+				if lt.kind == .IntLit || lt.kind == .FloatLit {
+					let refreshed ?*opaque = a.expr_sema_ty(lhs);
+					if refreshed != null {
+						lt = (refreshed mutcast) cast *mut middle.types.StType;
+					}
+				}
 				if (lt.kind == .IntLit || lt.kind == .FloatLit)
 					&& rt.kind != .IntLit && rt.kind != .FloatLit
 					&& !middle.types.is_ty.poison(rt)
@@ -3330,6 +3349,7 @@ impl SemaContext {
 				} else if (lt.kind == .IntLit && rt.kind == .IntLit)
 					|| (lt.kind == .FloatLit && rt.kind == .FloatLit) {
 					self.record_inferred_lit_edge(lhs, rhs);
+					self.record_inferred_lit_edge(e, lhs);
 				}
 				let op = a.expr_op(e);
 				if a.expr_flag(e, front.aosoa.expr_flag.is_kind.COMPOUND_ASSIGN) {

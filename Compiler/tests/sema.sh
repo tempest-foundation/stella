@@ -1926,3 +1926,41 @@ pub fn main() u8 {
 	d.next() cast u8
 }
 ' "ambiguous method"
+
+# Inferred literal locals in compound/plain assignments and nested binary expressions
+cat > "$work_dir/inferred_lit_compound_assign.sl" << 'EOF'
+pub fn main() u8 {
+	let mut soma = 0;
+	for let mut i i32 = 1; i <= 10; i += 1 {
+		soma += i;
+	}
+	let mut plain = 0;
+	let step i32 = 2;
+	plain = plain + step;
+
+	let mut delayed = 0;
+	delayed += 1;
+	delayed += step;
+
+	let mut a = 0;
+	let mut b = 0;
+	a += b;
+	b += step;
+
+	let nested = a + (0 + step);
+
+	let mut cond_var = 0;
+	cond_var = if soma > 50 { step } else { 1 };
+
+	let _ = plain + delayed + nested + cond_var;
+	0
+}
+EOF
+"$compiler" "$work_dir/inferred_lit_compound_assign.sl" --diag.color=never --build.compile-only --build.output="$work_dir/inferred_lit_compound_assign.o"
+
+expect_sema_err "inferred_lit_assign_conflict_in_rhs" '
+fn f(y i64) {
+	let mut soma = 0;
+	soma = { let _ i32 = soma; y };
+}
+' "assignment type mismatch"
