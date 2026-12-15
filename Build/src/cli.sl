@@ -1,4 +1,5 @@
 import "./fs.sl";
+import "./scaffold.sl";
 import "std/collections.sl";
 import "std/env.sl";
 import "std/io.sl";
@@ -12,7 +13,7 @@ fn has_prefix(s []u8, prefix []u8) bool {
 
 fn print_usage() {
 	std.io.eprint!(
-		"Usage: stellabuild [build|run|test|install|clean] [<target>|<file.sl>]\n"
+		"Usage: stellabuild [build|run|test|install|clean|new|init] [<target>|<file.sl>|<path>]\n"
 	);
 	std.io.eprint!(
 		"                   [--build.file=<path>] [--build.dir=<dir>]\n"
@@ -24,7 +25,10 @@ fn print_usage() {
 		"                   [--build.jobs=<N>] [--install.prefix=<path>]\n"
 	);
 	std.io.eprint!(
-		"                   [--run.target=<name>] [--tar.arch=<arch>]\n"
+		"                   [--run.target=<name>] [--new.lib] [--new.git]\n"
+	);
+	std.io.eprint!(
+		"                   [--tar.arch=<arch>]\n"
 	);
 	std.io.eprint!(
 		"                   [--log.verbose] [--log.dry-run] [--help] [-- <args>...]\n"
@@ -203,8 +207,11 @@ pub fn main(argc usize, argv [*][*]u8) u8 {
 	let mut stellac []u8 = "stellac";
 	let mut verbose = false;
 	let mut dry_run = false;
+	let mut new_lib = false;
+	let mut new_git = false;
 	let mut command []u8 = "";
 	let mut run_file []u8 = "";
+	let mut new_path []u8 = "";
 	let mut build_incs = std.collections.Vector<[]u8, std.mem.page.Allocator>.init(&alloc);
 	defer build_incs.deinit();
 	let mut extra_flags = std.collections.Vector<[]u8, std.mem.page.Allocator>.init(&alloc);
@@ -244,18 +251,40 @@ pub fn main(argc usize, argv [*][*]u8) u8 {
 		} else if std.str.eq(arg, "--log.dry-run") {
 			dry_run = true;
 			let _ = fwd.push(arg);
+		} else if std.str.eq(arg, "--new.lib") {
+			new_lib = true;
+		} else if std.str.eq(arg, "--new.git") {
+			new_git = true;
 		} else if !has_prefix(arg, "-") {
 			if command.len == 0 {
 				command = arg;
 			} else if std.str.eq(command, "run") && run_file.len == 0
 				&& build.fs.path.ends_with(arg, ".sl") {
 				run_file = arg;
+			} else if (std.str.eq(command, "new") || std.str.eq(command, "init"))
+				&& new_path.len == 0 {
+				new_path = arg;
 			}
 			let _ = fwd.push(arg);
 		} else {
 			let _ = extra_flags.push(arg);
 			let _ = fwd.push(arg);
 		}
+	}
+
+	if std.str.eq(command, "new") {
+		if new_path.len == 0 {
+			std.io.eprint!(
+				"stellabuild: missing project path (usage: stellabuild new <path> "
+			);
+			std.io.eprint!("[--new.lib] [--new.git])\n");
+			return 1;
+		}
+		return build.scaffold.create(&alloc, new_path, new_lib, new_git, verbose, dry_run);
+	}
+	if std.str.eq(command, "init") {
+		let target = if new_path.len > 0 { new_path } else { "." };
+		return build.scaffold.create(&alloc, target, new_lib, new_git, verbose, dry_run);
 	}
 
 	if std.str.eq(command, "run") && run_file.len > 0 {
