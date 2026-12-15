@@ -1356,8 +1356,18 @@ impl SemaContext {
 							}
 						} else if pk == front.aosoa.MatchPatternKind.Variant {
 							let mut vinfo_ptr ?*middle.types.EnumVariantInfo = null;
-							if enum_u.kind == middle.types.TypeKind.Enum
-								&& pe.is_valid() {
+							let pat_is_struct = a.match_pat_is_struct(pat);
+							if enum_u.kind != middle.types.TypeKind.Enum {
+								if !middle.types.is_ty.poison(enum_u) {
+									front.log.report(
+										self.diag,
+										front.log.Level.Error,
+										ploc,
+										"variant pattern requires an enum scrutinee",
+										front.log.DiagCode.TypeMismatch
+									);
+								}
+							} else if pe.is_valid() {
 								let vname []u8 = a.expr_member(pe);
 								let vidx = middle.types.field_index(enum_u, vname);
 								if vidx >= 0 && (vidx cast usize) < enum_u.enum_variants.len {
@@ -1366,59 +1376,169 @@ impl SemaContext {
 									vinfo_ptr = vi;
 									let key = vidx cast u64;
 									pattern.record_match(self, &seen_vals, key, ploc);
-									if vi.payload_kind == front.aosoa.EnumPayloadKind.Struct
-										&& (pbinds.len cast usize) < vi.field_names.len {
-										front.log.report(
-						self.diag,
-											front.log.Level.Error,
-											ploc,
-											"missing field in struct variant pattern",
-											front.log.DiagCode.InvalidControlFlow
-										);
+									match vi.payload_kind {
+										.Unit => {
+											front.log.report(
+												self.diag,
+												front.log.Level.Error,
+												ploc,
+												"unit enum variant does not take a payload",
+												front.log.DiagCode.TypeMismatch
+											);
+										}
+										.Tuple => {
+											if pat_is_struct {
+												front.log.report(
+													self.diag,
+													.Error,
+													ploc,
+													"tuple variant cannot use struct pattern",
+													.TypeMismatch
+												);
+											} else if (pbinds.len cast usize)
+												!= vi.field_types.len {
+												let mut mb [128]u8;
+												let mut mp usize = 0;
+												put.buf.str(
+													&mb[0],
+													&mp,
+													128,
+													"tuple variant pattern expects "
+												);
+												put.buf.u64(
+													&mb[0],
+													&mp,
+													128,
+													vi.field_types.len cast u64
+												);
+												put.buf.str(
+													&mb[0],
+													&mp,
+													128,
+													" binding(s), got "
+												);
+												put.buf.u64(
+													&mb[0],
+													&mp,
+													128,
+													pbinds.len cast u64
+												);
+												front.log.report(
+													self.diag,
+													front.log.Level.Error,
+													ploc,
+													mb[0..mp],
+													front.log.DiagCode.TypeMismatch
+												);
+											}
+										}
+										.Struct => {
+											if !pat_is_struct {
+												front.log.report(
+													self.diag,
+													front.log.Level.Error,
+													ploc,
+													"struct variant pattern must use struct syntax",
+													front.log.DiagCode.TypeMismatch
+												);
+											}
+										}
 									}
+								} else {
+									front.log.report(
+										self.diag,
+										front.log.Level.Error,
+										ploc,
+										"unknown enum variant",
+										front.log.DiagCode.UnknownMember
+									);
 								}
 							}
+							let mut matched_struct_fields usize = 0;
 							for let mut k usize = 0; k < (pbinds.len cast usize); k += 1 {
 								let b front.aosoa.MatchBindingId = .{ raw = a.span_get(pbinds, k) };
 								let bname []u8 = a.match_bind_name(b);
+								let bloc = a.match_bind_loc(b);
+								let bfield []u8 = a.match_bind_field(b);
+								let mut fidx usize = k;
+								let mut field_ok = true;
+								if vinfo_ptr != null && pat_is_struct
+									&& vinfo_ptr.payload_kind == .Struct {
+									field_ok = false;
+									for let mut fi usize = 0; fi < vinfo_ptr.field_names.len;
+										fi += 1 {
+										if std.str.eq(vinfo_ptr.field_names.data[fi], bfield) {
+											fidx = fi;
+											field_ok = true;
+											break;
+										}
+									}
+									if !field_ok {
+										front.log.report(
+											self.diag,
+											front.log.Level.Error,
+											bloc,
+											"unknown field in struct variant pattern",
+											front.log.DiagCode.UnknownMember
+										);
+									} else {
+										let mut is_dup = false;
+										for let mut prev usize = 0; prev < k; prev += 1 {
+											let pb front.aosoa.MatchBindingId = .{
+												raw = a.span_get(pbinds, prev)
+											};
+											if std.str.eq(a.match_bind_field(pb), bfield) {
+												is_dup = true;
+												break;
+											}
+										}
+										if is_dup {
+											front.log.report(
+												self.diag,
+												front.log.Level.Error,
+												bloc,
+												"duplicate field in struct variant pattern",
+												front.log.DiagCode.InvalidControlFlow
+											);
+										} else {
+											matched_struct_fields += 1;
+										}
+									}
+								}
 								if !std.str.eq(bname, "_") {
 									let mut bsym middle.symbol.Symbol = middle.symbol.Symbol.new(
 										middle.symbol.SymKind.Var,
 										bname,
-										a.match_bind_loc(b)
+										bloc
 									);
-									let mut fidx = k;
-									let bfield []u8 = a.match_bind_field(b);
-									if vinfo_ptr != null {
-										if bfield.len > 0 {
-											for let mut fi usize = 0; fi
-												< vinfo_ptr.field_names.len; fi += 1 {
-												if std.str.eq(
-													vinfo_ptr.field_names.data[fi],
-													bfield
-												) {
-													fidx = fi;
-													break;
-												}
-											}
-										}
-										if fidx < vinfo_ptr.field_types.len {
-											let fty *mut middle.types.StType =
-												vinfo_ptr.field_types.data[fidx];
-											bsym.ty = if scr_is_ptr {
-												self.tx.pointer(fty, scr_is_mut, false)
-											} else {
-												fty
-											};
+									if vinfo_ptr != null && field_ok
+										&& ((pat_is_struct && vinfo_ptr.payload_kind == .Struct)
+										|| (!pat_is_struct && vinfo_ptr.payload_kind == .Tuple))
+										&& fidx < vinfo_ptr.field_types.len {
+										let fty *mut middle.types.StType =
+											vinfo_ptr.field_types.data[fidx];
+										bsym.ty = if scr_is_ptr {
+											self.tx.pointer(fty, scr_is_mut, false)
 										} else {
-											bsym.ty = self.tx.poison_t;
-										}
+											fty
+										};
 									} else {
 										bsym.ty = self.tx.poison_t;
 									}
 									bsym.is_mutable = a.match_bind_is_mut(b);
 									let _ = self.scopes.define(bsym);
 								}
+							}
+							if vinfo_ptr != null && pat_is_struct
+								&& vinfo_ptr.payload_kind == front.aosoa.EnumPayloadKind.Struct
+								&& matched_struct_fields < vinfo_ptr.field_names.len {
+								front.log.report(
+									self.diag,
+									front.log.Level.Error,
+									ploc,
+									"missing field in struct variant pattern",
+									front.log.DiagCode.InvalidControlFlow
+								);
 							}
 						}
 					}

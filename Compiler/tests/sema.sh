@@ -2010,3 +2010,83 @@ fn f() {
 	1 = 2;
 }
 ' "E_INVALID_ASSIGNMENT"
+
+expect_sema_err "match_tuple_variant_too_few" '
+enum Shape u8 { Circle(i32), Rect(i32, i32), Point }
+fn f(s Shape) i32 {
+	match s {
+		.Rect(w) => w,
+		_ => 0,
+	}
+}
+' "tuple variant pattern expects 2 binding(s), got 1"
+
+expect_sema_err "match_tuple_variant_too_many" '
+enum Shape u8 { Circle(i32), Rect(i32, i32), Point }
+fn f(s Shape) i32 {
+	match s {
+		.Rect(w, h, z) => w + h,
+		_ => 0,
+	}
+}
+' "tuple variant pattern expects 2 binding(s), got 3"
+
+expect_sema_err "match_unit_variant_payload" '
+enum Shape u8 { Circle(i32), Point }
+fn f(s Shape) i32 {
+	match s {
+		.Point(x) => 1,
+		_ => 0,
+	}
+}
+' "unit enum variant does not take a payload"
+
+expect_sema_err "match_tuple_variant_struct_syntax" '
+enum Shape u8 { Rect(i32, i32) }
+fn f(s Shape) i32 {
+	match s {
+		.Rect { a = x } => 1,
+		_ => 0,
+	}
+}
+' "tuple variant cannot use struct pattern"
+
+expect_sema_err "match_struct_variant_tuple_syntax" '
+enum Msg u8 { Move { x i32, y i32 } }
+fn f(m Msg) i32 {
+	match m {
+		.Move(a, b) => 1,
+		_ => 0,
+	}
+}
+' "struct variant pattern must use struct syntax"
+
+expect_sema_err "match_struct_variant_unknown_field" '
+enum Msg u8 { Move { x i32, y i32 } }
+fn f(m Msg) i32 {
+	match m {
+		.Move { x, bogus = b } => x,
+		_ => 0,
+	}
+}
+' "unknown field in struct variant pattern"
+
+expect_sema_err "match_struct_variant_dup_field" '
+enum Msg u8 { Move { x i32, y i32 } }
+fn f(m Msg) i32 {
+	match m {
+		.Move { x = a, x = b } => a + b,
+		_ => 0,
+	}
+}
+' "duplicate field in struct variant pattern"
+
+expect_sema_err "match_unknown_variant_pattern" '
+enum Shape u8 { Circle(i32) }
+fn f(s Shape) i32 {
+	match s {
+		.Nope(x) => 1,
+		_ => 0,
+	}
+}
+' "unknown enum variant"
