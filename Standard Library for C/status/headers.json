@@ -1384,7 +1384,7 @@
           "name": "cosh",
           "standard": "C23",
           "status": "implemented",
-          "stella_target": "std.math.hyper.cosh",
+          "stella_target": "std.math.hyper.cos",
           "notes": ""
         },
         {
@@ -3393,7 +3393,7 @@
           "name": "sinh",
           "standard": "C23",
           "status": "implemented",
-          "stella_target": "std.math.hyper.sinh",
+          "stella_target": "std.math.hyper.sin",
           "notes": ""
         },
         {
@@ -3484,7 +3484,7 @@
           "name": "tanh",
           "standard": "C23",
           "status": "implemented",
-          "stella_target": "std.math.hyper.tanh",
+          "stella_target": "std.math.hyper.tan",
           "notes": ""
         },
         {

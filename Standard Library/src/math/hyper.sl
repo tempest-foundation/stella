@@ -5,7 +5,7 @@ import "./is.sl";
 import "./sqrt.sl";
 
 /// Returns the hyperbolic sine of `x`.
-pub fn sinh<T f>(x T) T {
+pub fn sin<T f>(x T) T {
 	if x != x || std.math.is.inf(x) {
 		return x;
 	}
@@ -16,7 +16,7 @@ pub fn sinh<T f>(x T) T {
 }
 
 /// Returns the hyperbolic cosine of `x`.
-pub fn cosh<T f>(x T) T {
+pub fn cos<T f>(x T) T {
 	if x != x {
 		return x;
 	}
@@ -27,7 +27,7 @@ pub fn cosh<T f>(x T) T {
 }
 
 /// Returns the hyperbolic tangent of `x`.
-pub fn tanh<T f>(x T) T {
+pub fn tan<T f>(x T) T {
 	if x != x {
 		return x;
 	}
@@ -43,7 +43,7 @@ pub fn tanh<T f>(x T) T {
 }
 
 /// Returns the inverse hyperbolic sine of `x`.
-pub fn asinh<T f>(x T) T {
+pub fn asin<T f>(x T) T {
 	if x != x || std.math.is.inf(x) {
 		return x;
 	}
@@ -67,7 +67,7 @@ pub fn asinh<T f>(x T) T {
 }
 
 /// Returns the inverse hyperbolic cosine of `x`.
-pub fn acosh<T f>(x T) T {
+pub fn acos<T f>(x T) T {
 	if x != x {
 		return x;
 	}
@@ -92,7 +92,7 @@ pub fn acosh<T f>(x T) T {
 }
 
 /// Returns the inverse hyperbolic tangent of `x`.
-pub fn atanh<T f>(x T) T {
+pub fn atan<T f>(x T) T {
 	if x != x {
 		return x;
 	}

@@ -385,7 +385,7 @@ Floating-point math routed to std.math.
 | `cos` | C23 | Implemented | `std.math.trig.cos` | - |
 | `cosf` | C23 | Implemented | `std.math.trig.cos` | - |
 | `cosf16` | C23 | Implemented | - | - |
-| `cosh` | C23 | Implemented | `std.math.hyper.cosh` | - |
+| `cosh` | C23 | Implemented | `std.math.hyper.cos` | - |
 | `coshf` | C23 | Implemented | - | - |
 | `coshf16` | C23 | Implemented | - | - |
 | `cospif` | C23 | Implemented | - | - |
@@ -672,7 +672,7 @@ Floating-point math routed to std.math.
 | `sin` | C23 | Implemented | `std.math.trig.sin` | - |
 | `sinf` | C23 | Implemented | `std.math.trig.sin` | - |
 | `sinf16` | C23 | Implemented | - | - |
-| `sinh` | C23 | Implemented | `std.math.hyper.sinh` | - |
+| `sinh` | C23 | Implemented | `std.math.hyper.sin` | - |
 | `sinhf` | C23 | Implemented | - | - |
 | `sinhf16` | C23 | Implemented | - | - |
 | `sinpif` | C23 | Implemented | - | - |
@@ -685,7 +685,7 @@ Floating-point math routed to std.math.
 | `tan` | C23 | Implemented | `std.math.trig.tan` | - |
 | `tanf` | C23 | Implemented | `std.math.trig.tan` | - |
 | `tanf16` | C23 | Implemented | - | - |
-| `tanh` | C23 | Implemented | `std.math.hyper.tanh` | - |
+| `tanh` | C23 | Implemented | `std.math.hyper.tan` | - |
 | `tanhf` | C23 | Implemented | - | - |
 | `tanhf16` | C23 | Implemented | - | - |
 | `tanpif` | C23 | Implemented | - | - |
