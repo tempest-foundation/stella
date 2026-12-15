@@ -549,24 +549,21 @@ pub fn call(
 	)
 }
 
-/// Control-flow instruction builders.
-pub mod inst {
-	/// Branch and terminator builders.
-	pub mod br {
-		/// Invokes LLVM `unreachable`.
-		pub fn unreach(b *Builder) bind.llvm.core.Value {
-			bind.llvm.core.wrap.value(LLVMBuildUnreachable(b.handle))
-		}
+/// Branch and terminator builders.
+pub mod inst.br {
+	/// Invokes LLVM `unreachable`.
+	pub fn unreach(b *Builder) bind.llvm.core.Value {
+		bind.llvm.core.wrap.value(LLVMBuildUnreachable(b.handle))
+	}
 
-		/// Invokes LLVM `switch_br`.
-		pub fn switch_to(
-			b *Builder,
-			val bind.llvm.core.Value,
-			else_block *opaque,
-			num_cases u32
-		) bind.llvm.core.Value {
-			bind.llvm.core.wrap.value(LLVMBuildSwitch(b.handle, val.handle, else_block, num_cases))
-		}
+	/// Invokes LLVM `switch_br`.
+	pub fn switch_to(
+		b *Builder,
+		val bind.llvm.core.Value,
+		else_block *opaque,
+		num_cases u32
+	) bind.llvm.core.Value {
+		bind.llvm.core.wrap.value(LLVMBuildSwitch(b.handle, val.handle, else_block, num_cases))
 	}
 }
 

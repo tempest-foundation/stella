@@ -367,12 +367,9 @@ pub mod wrap {
 	}
 }
 
-/// LLVM `context` wrapper operations.
-pub mod context {
-	/// Invokes LLVM `create`.
-	pub fn create() Context {
-		wrap.context(LLVMContextCreate())
-	}
+/// Invokes LLVM `create`.
+pub fn context.create() Context {
+	wrap.context(LLVMContextCreate())
 }
 
 /// LLVM `module` wrapper operations.
@@ -509,19 +506,16 @@ pub mod md {
 	}
 }
 
-/// Module printing helpers.
-pub mod print {
-	/// Target-specific module output helpers.
-	pub mod to {
-		/// Invokes LLVM `to_file`.
-		pub fn file(m *Module, filename [*]u8, error_message *mut ?[*]u8) i32 {
-			LLVMPrintModuleToFile(m.handle, filename, error_message)
-		}
+/// Target-specific module output helpers.
+pub mod print.to {
+	/// Invokes LLVM `to_file`.
+	pub fn file(m *Module, filename [*]u8, error_message *mut ?[*]u8) i32 {
+		LLVMPrintModuleToFile(m.handle, filename, error_message)
+	}
 
-		/// Invokes LLVM `to_string`.
-		pub fn string(m *Module) [*]u8 {
-			LLVMPrintModuleToString(m.handle)
-		}
+	/// Invokes LLVM `to_string`.
+	pub fn string(m *Module) [*]u8 {
+		LLVMPrintModuleToString(m.handle)
 	}
 }
 
@@ -606,18 +600,15 @@ pub fn enum_attr_kind(name [*]u8, slen usize) u32 {
 }
 
 /// Attribute constructors.
-pub mod create {
-	/// Attribute constructors.
-	pub mod attr {
-		/// Invokes LLVM `enum_attr`.
-		pub fn enum_kind(ctx *Context, kind_id u32, val u64) *opaque {
-			LLVMCreateEnumAttribute(ctx.handle, kind_id, val)
-		}
+pub mod create.attr {
+	/// Invokes LLVM `enum_attr`.
+	pub fn enum_kind(ctx *Context, kind_id u32, val u64) *opaque {
+		LLVMCreateEnumAttribute(ctx.handle, kind_id, val)
+	}
 
-		/// Invokes LLVM `type_attr`.
-		pub fn ty(ctx *Context, kind_id u32, ty Type) *opaque {
-			LLVMCreateTypeAttribute(ctx.handle, kind_id, ty.handle)
-		}
+	/// Invokes LLVM `type_attr`.
+	pub fn ty(ctx *Context, kind_id u32, ty Type) *opaque {
+		LLVMCreateTypeAttribute(ctx.handle, kind_id, ty.handle)
 	}
 }
 

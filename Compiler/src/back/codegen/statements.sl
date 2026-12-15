@@ -32,25 +32,22 @@ mod append {
 		}
 	}
 
-	/// Scope lifetime helpers.
-	pub mod lifetime {
-		/// Emits `llvm.lifetime.end` for all scoped locals at or above `min_depth`.
-		pub fn end(
-			cg *mut back.codegen.expressions.CodegenState,
-			min_depth u32
-		) {
-			if back.codegen.expressions.block_has_terminator(cg) {
-				return;
+	/// Emits `llvm.lifetime.end` for all scoped locals at or above `min_depth`.
+	pub fn lifetime.end(
+		cg *mut back.codegen.expressions.CodegenState,
+		min_depth u32
+	) {
+		if back.codegen.expressions.block_has_terminator(cg) {
+			return;
+		}
+		let mut i = cg.locals.len;
+		for i > 0 {
+			i -= 1;
+			if cg.locals.data[i].scope_depth < min_depth {
+				break;
 			}
-			let mut i = cg.locals.len;
-			for i > 0 {
-				i -= 1;
-				if cg.locals.data[i].scope_depth < min_depth {
-					break;
-				}
-				if cg.locals.data[i].has_lifetime {
-					back.codegen.expressions.emit_lifetime(cg, true, cg.locals.data[i].ptr);
-				}
+			if cg.locals.data[i].has_lifetime {
+				back.codegen.expressions.emit_lifetime(cg, true, cg.locals.data[i].ptr);
 			}
 		}
 	}
@@ -165,25 +162,22 @@ pub mod emit {
 		}
 	}
 
-	/// Scope lifetime helpers.
-	pub mod lifetime {
-		/// Emits `llvm.lifetime.end` for all scoped locals at or above `min_depth`.
-		pub fn end(
-			cg *mut back.codegen.expressions.CodegenState,
-			min_depth u32
-		) {
-			if back.codegen.expressions.block_has_terminator(cg) {
-				return;
+	/// Emits `llvm.lifetime.end` for all scoped locals at or above `min_depth`.
+	pub fn lifetime.end(
+		cg *mut back.codegen.expressions.CodegenState,
+		min_depth u32
+	) {
+		if back.codegen.expressions.block_has_terminator(cg) {
+			return;
+		}
+		let mut i = cg.locals.len;
+		for i > 0 {
+			i -= 1;
+			if cg.locals.data[i].scope_depth < min_depth {
+				break;
 			}
-			let mut i = cg.locals.len;
-			for i > 0 {
-				i -= 1;
-				if cg.locals.data[i].scope_depth < min_depth {
-					break;
-				}
-				if cg.locals.data[i].has_lifetime {
-					back.codegen.expressions.emit_lifetime(cg, true, cg.locals.data[i].ptr);
-				}
+			if cg.locals.data[i].has_lifetime {
+				back.codegen.expressions.emit_lifetime(cg, true, cg.locals.data[i].ptr);
 			}
 		}
 	}
@@ -296,25 +290,22 @@ pub mod emit {
 		}
 	}
 
-	/// Scope lifetime helpers.
-	pub mod lifetime {
-		/// Emits `llvm.lifetime.end` for all scoped locals at or above `min_depth`.
-		pub fn end(
-			cg *mut back.codegen.expressions.CodegenState,
-			min_depth u32
-		) {
-			if back.codegen.expressions.block_has_terminator(cg) {
-				return;
+	/// Emits `llvm.lifetime.end` for all scoped locals at or above `min_depth`.
+	pub fn lifetime.end(
+		cg *mut back.codegen.expressions.CodegenState,
+		min_depth u32
+	) {
+		if back.codegen.expressions.block_has_terminator(cg) {
+			return;
+		}
+		let mut i = cg.locals.len;
+		for i > 0 {
+			i -= 1;
+			if cg.locals.data[i].scope_depth < min_depth {
+				break;
 			}
-			let mut i = cg.locals.len;
-			for i > 0 {
-				i -= 1;
-				if cg.locals.data[i].scope_depth < min_depth {
-					break;
-				}
-				if cg.locals.data[i].has_lifetime {
-					back.codegen.expressions.emit_lifetime(cg, true, cg.locals.data[i].ptr);
-				}
+			if cg.locals.data[i].has_lifetime {
+				back.codegen.expressions.emit_lifetime(cg, true, cg.locals.data[i].ptr);
 			}
 		}
 	}
@@ -383,25 +374,22 @@ pub mod emit {
 		}
 	}
 
-	/// Scope lifetime helpers.
-	pub mod lifetime {
-		/// Emits `llvm.lifetime.end` for all scoped locals at or above `min_depth`.
-		pub fn end(
-			cg *mut back.codegen.expressions.CodegenState,
-			min_depth u32
-		) {
-			if back.codegen.expressions.block_has_terminator(cg) {
-				return;
+	/// Emits `llvm.lifetime.end` for all scoped locals at or above `min_depth`.
+	pub fn lifetime.end(
+		cg *mut back.codegen.expressions.CodegenState,
+		min_depth u32
+	) {
+		if back.codegen.expressions.block_has_terminator(cg) {
+			return;
+		}
+		let mut i = cg.locals.len;
+		for i > 0 {
+			i -= 1;
+			if cg.locals.data[i].scope_depth < min_depth {
+				break;
 			}
-			let mut i = cg.locals.len;
-			for i > 0 {
-				i -= 1;
-				if cg.locals.data[i].scope_depth < min_depth {
-					break;
-				}
-				if cg.locals.data[i].has_lifetime {
-					back.codegen.expressions.emit_lifetime(cg, true, cg.locals.data[i].ptr);
-				}
+			if cg.locals.data[i].has_lifetime {
+				back.codegen.expressions.emit_lifetime(cg, true, cg.locals.data[i].ptr);
 			}
 		}
 	}
@@ -1367,25 +1355,22 @@ pub mod emit {
 		}
 	}
 
-	/// Scope lifetime helpers.
-	pub mod lifetime {
-		/// Emits `llvm.lifetime.end` for all scoped locals at or above `min_depth`.
-		pub fn end(
-			cg *mut back.codegen.expressions.CodegenState,
-			min_depth u32
-		) {
-			if back.codegen.expressions.block_has_terminator(cg) {
-				return;
+	/// Emits `llvm.lifetime.end` for all scoped locals at or above `min_depth`.
+	pub fn lifetime.end(
+		cg *mut back.codegen.expressions.CodegenState,
+		min_depth u32
+	) {
+		if back.codegen.expressions.block_has_terminator(cg) {
+			return;
+		}
+		let mut i = cg.locals.len;
+		for i > 0 {
+			i -= 1;
+			if cg.locals.data[i].scope_depth < min_depth {
+				break;
 			}
-			let mut i = cg.locals.len;
-			for i > 0 {
-				i -= 1;
-				if cg.locals.data[i].scope_depth < min_depth {
-					break;
-				}
-				if cg.locals.data[i].has_lifetime {
-					back.codegen.expressions.emit_lifetime(cg, true, cg.locals.data[i].ptr);
-				}
+			if cg.locals.data[i].has_lifetime {
+				back.codegen.expressions.emit_lifetime(cg, true, cg.locals.data[i].ptr);
 			}
 		}
 	}

@@ -12,43 +12,41 @@ fn triple_for_arch(arch []u8) []u8 {
 	"x86_64-linux-gnu"
 }
 
-mod find {
-	pub mod stdlib {
-		pub fn root(alloc *mut std.mem.page.Allocator) []u8 {
-			let mut buf [4096]u8;
-			match std.env.get("STELLA_STD_DIR", buf[..]) {
-				.Some(v) => {
-					if v.len > 0 {
-						return build.fs.path.dupe(alloc, v);
-					}
-				}
-				.None => {}
-			}
-			let candidates = [
-				"/usr/local/share/stella",
-				"/usr/share/stella"
-			];
-			for let mut i usize = 0; i < candidates.len; i += 1 {
-				let probe = build.fs.path.join(alloc, candidates[i], "std/err.sl");
-				if build.fs.file.exists(alloc, probe) {
-					return candidates[i];
+mod find.stdlib {
+	pub fn root(alloc *mut std.mem.page.Allocator) []u8 {
+		let mut buf [4096]u8;
+		match std.env.get("STELLA_STD_DIR", buf[..]) {
+			.Some(v) => {
+				if v.len > 0 {
+					return build.fs.path.dupe(alloc, v);
 				}
 			}
-			"/usr/local/share/stella"
+			.None => {}
 		}
+		let candidates = [
+			"/usr/local/share/stella",
+			"/usr/share/stella"
+		];
+		for let mut i usize = 0; i < candidates.len; i += 1 {
+			let probe = build.fs.path.join(alloc, candidates[i], "std/err.sl");
+			if build.fs.file.exists(alloc, probe) {
+				return candidates[i];
+			}
+		}
+		"/usr/local/share/stella"
+	}
 
-		pub fn lib(alloc *mut std.mem.page.Allocator) []u8 {
-			let candidates = [
-				"/usr/local/lib/stella/stellalib.a",
-				"/usr/lib/stella/stellalib.a"
-			];
-			for let mut i usize = 0; i < candidates.len; i += 1 {
-				if build.fs.file.exists(alloc, candidates[i]) {
-					return candidates[i];
-				}
+	pub fn lib(alloc *mut std.mem.page.Allocator) []u8 {
+		let candidates = [
+			"/usr/local/lib/stella/stellalib.a",
+			"/usr/lib/stella/stellalib.a"
+		];
+		for let mut i usize = 0; i < candidates.len; i += 1 {
+			if build.fs.file.exists(alloc, candidates[i]) {
+				return candidates[i];
 			}
-			"/usr/local/lib/stella/stellalib.a"
 		}
+		"/usr/local/lib/stella/stellalib.a"
 	}
 }
 

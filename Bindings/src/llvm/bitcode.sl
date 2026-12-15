@@ -53,49 +53,39 @@ extern fn LLVMGetBufferSize(buffer *opaque) usize;
 $[fn.abi(c), link.name]
 extern fn LLVMDisposeMemoryBuffer(buffer *opaque);
 
-/// Bitcode writing helpers.
-pub mod write {
-	/// Bitcode output targets.
-	pub mod to {
-		/// Writes module bitcode to a file at `path`.
-		pub fn file(m *bind.llvm.core.Module, path [*]u8) i32 {
-			LLVMWriteBitcodeToFile(m.handle, path)
-		}
-
-		/// Writes module bitcode into a newly allocated `MemoryBuffer`.
-		pub fn memory(m *bind.llvm.core.Module) MemoryBuffer {
-			wrap_buffer(LLVMWriteBitcodeToMemoryBuffer(m.handle))
-		}
+/// Bitcode writing targets.
+pub mod write.to {
+	/// Writes module bitcode to a file at `path`.
+	pub fn file(m *bind.llvm.core.Module, path [*]u8) i32 {
+		LLVMWriteBitcodeToFile(m.handle, path)
 	}
 
-}
-
-/// Bitcode reading helpers.
-pub mod read {
-	/// Parses bitcode from `buffer` into `module_out` within `ctx`.
-	pub fn in_context(
-		ctx *bind.llvm.core.Context,
-		buffer *MemoryBuffer,
-		module_out *mut bind.llvm.core.Module
-	) i32 {
-		let mut raw_mod ?*opaque = null;
-		let res = LLVMParseBitcodeInContext2(ctx.handle, buffer.handle, &raw_mod);
-		if raw_mod != null {
-			module_out.handle = raw_mod;
-		}
-		res
+	/// Writes module bitcode into a newly allocated `MemoryBuffer`.
+	pub fn memory(m *bind.llvm.core.Module) MemoryBuffer {
+		wrap_buffer(LLVMWriteBitcodeToMemoryBuffer(m.handle))
 	}
 }
 
-/// Memory buffer constructors.
-pub mod memory {
-	/// Loads a file into a `MemoryBuffer`.
-	pub fn from_file(path [*]u8, buffer_out *mut MemoryBuffer, error_message *mut ?[*]u8) i32 {
-		let mut raw_buf ?*opaque = null;
-		let res = LLVMCreateMemoryBufferWithContentsOfFile(path, &raw_buf, error_message);
-		if raw_buf != null {
-			buffer_out.handle = raw_buf;
-		}
-		res
+/// Parses bitcode from `buffer` into `module_out` within `ctx`.
+pub fn read.in_context(
+	ctx *bind.llvm.core.Context,
+	buffer *MemoryBuffer,
+	module_out *mut bind.llvm.core.Module
+) i32 {
+	let mut raw_mod ?*opaque = null;
+	let res = LLVMParseBitcodeInContext2(ctx.handle, buffer.handle, &raw_mod);
+	if raw_mod != null {
+		module_out.handle = raw_mod;
 	}
+	res
+}
+
+/// Loads a file into a `MemoryBuffer`.
+pub fn memory.from_file(path [*]u8, buffer_out *mut MemoryBuffer, error_message *mut ?[*]u8) i32 {
+	let mut raw_buf ?*opaque = null;
+	let res = LLVMCreateMemoryBufferWithContentsOfFile(path, &raw_buf, error_message);
+	if raw_buf != null {
+		buffer_out.handle = raw_buf;
+	}
+	res
 }

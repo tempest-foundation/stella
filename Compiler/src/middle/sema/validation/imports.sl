@@ -27,42 +27,40 @@ fn str_ends_with(s []u8, suffix []u8) bool {
 	std.str.eq(s[(s.len - suffix.len)..s.len], suffix)
 }
 
-mod span {
-	pub mod prefix_of {
-		pub fn span(
-			ctx *front.aosoa.AoSoAContext,
-			prefix front.aosoa.SpanU32,
-			full front.aosoa.SpanU32
-		) bool {
-			if prefix.len > full.len {
+mod span.prefix_of {
+	pub fn span(
+		ctx *front.aosoa.AoSoAContext,
+		prefix front.aosoa.SpanU32,
+		full front.aosoa.SpanU32
+	) bool {
+		if prefix.len > full.len {
+			return false;
+		}
+		for let mut i usize = 0; i < (prefix.len cast usize); i += 1 {
+			if !std.str.eq(
+				ctx.str(.{ raw = ctx.span_get(prefix, i) }),
+				ctx.str(.{ raw = ctx.span_get(full, i) })
+			) {
 				return false;
 			}
-			for let mut i usize = 0; i < (prefix.len cast usize); i += 1 {
-				if !std.str.eq(
-					ctx.str(.{ raw = ctx.span_get(prefix, i) }),
-					ctx.str(.{ raw = ctx.span_get(full, i) })
-				) {
-					return false;
-				}
-			}
-			true
 		}
+		true
+	}
 
-		pub fn list(
-			ctx *front.aosoa.AoSoAContext,
-			prefix front.aosoa.SpanU32,
-			list *front.aosoa.ValList<[]u8>
-		) bool {
-			if (prefix.len cast usize) > list.len {
+	pub fn list(
+		ctx *front.aosoa.AoSoAContext,
+		prefix front.aosoa.SpanU32,
+		list *front.aosoa.ValList<[]u8>
+	) bool {
+		if (prefix.len cast usize) > list.len {
+			return false;
+		}
+		for let mut i usize = 0; i < (prefix.len cast usize); i += 1 {
+			if !std.str.eq(ctx.str(.{ raw = ctx.span_get(prefix, i) }), list.data[i]) {
 				return false;
 			}
-			for let mut i usize = 0; i < (prefix.len cast usize); i += 1 {
-				if !std.str.eq(ctx.str(.{ raw = ctx.span_get(prefix, i) }), list.data[i]) {
-					return false;
-				}
-			}
-			true
 		}
+		true
 	}
 }
 

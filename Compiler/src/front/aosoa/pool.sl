@@ -21,11 +21,8 @@ pub mod slab {
 	pub const let MASK u32 = 1023;
 }
 
-/// Arena configuration constants.
-pub mod arena {
-	/// Default slab capacity in bytes for `NodeArena`.
-	pub const let SLAB_SIZE usize = 1048576;
-}
+/// Default slab capacity in bytes for `NodeArena`.
+pub const let arena.SLAB_SIZE usize = 1048576;
 
 /// Per-`AoSoAContext` bump arena backed by `std.mem.page.Allocator`.
 pub struct NodeArena {

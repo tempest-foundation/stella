@@ -2,19 +2,17 @@ mod sched;
 import "./sys/linux.sl";
 import "./types.sl";
 
-mod nr {
-	pub mod sched {
-		pub const let YIELD u64 = 24;
-		pub const let SETPARAM u64 = 142;
-		pub const let GETPARAM u64 = 143;
-		pub const let SETSCHEDULER u64 = 144;
-		pub const let GETSCHEDULER u64 = 145;
-		pub mod get_priority {
-			pub const let MAX u64 = 146;
-			pub const let MIN u64 = 147;
-		}
-		pub const let RR_GET_INTERVAL u64 = 148;
+mod nr.sched {
+	pub const let YIELD u64 = 24;
+	pub const let SETPARAM u64 = 142;
+	pub const let GETPARAM u64 = 143;
+	pub const let SETSCHEDULER u64 = 144;
+	pub const let GETSCHEDULER u64 = 145;
+	pub mod get_priority {
+		pub const let MAX u64 = 146;
+		pub const let MIN u64 = 147;
 	}
+	pub const let RR_GET_INTERVAL u64 = 148;
 }
 
 /// Yields the processor to another runnable thread.

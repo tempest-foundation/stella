@@ -2,9 +2,7 @@ mod sys.select;
 import "../types.sl";
 import "./linux.sl";
 
-mod nr {
-	pub const let PSELECT6 u64 = 270;
-}
+pub const let nr.PSELECT6 u64 = 270;
 
 /// Monitors multiple file descriptors for I/O readiness with nanosecond timeout.
 $[fn.abi(c), link.name]

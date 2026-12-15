@@ -393,55 +393,52 @@ mod rehash {
 }
 
 /// Codegen state slot insertion.
-pub mod add {
-	/// Slot insertion helpers.
-	pub mod slot {
-		/// Appends `gs` to `cg.globals` and indexes it for O(1) lookup.
-		pub fn global(cg *mut CodegenState, gs GlobalSlot) {
-			let slot_idx = cg.globals.len;
-			let _ = cg.globals.push(&cg.sema.aosoa.arena, gs);
-			if cg.glob_bucket_cap == 0 || (cg.globals.len * 2) > cg.glob_bucket_cap {
-				let new_cap usize = if cg.glob_bucket_cap == 0 {
-					128
-				} else {
-					cg.glob_bucket_cap * 2
-				};
-				rehash.globals(cg, new_cap);
-				return;
-			}
-			let gb ?[*]mut usize = cg.glob_buckets;
-			if gb != null {
-				let mask = cg.glob_bucket_cap - 1;
-				let mut idx usize = (std.hash.fnv.v1a.bits32.hash(gs.name) cast usize) & mask;
-				for gb[idx] != 0 {
-					idx = (idx + 1) & mask;
-				}
-				gb[idx] = slot_idx + 1;
-			}
+pub mod add.slot {
+	/// Appends `gs` to `cg.globals` and indexes it for O(1) lookup.
+	pub fn global(cg *mut CodegenState, gs GlobalSlot) {
+		let slot_idx = cg.globals.len;
+		let _ = cg.globals.push(&cg.sema.aosoa.arena, gs);
+		if cg.glob_bucket_cap == 0 || (cg.globals.len * 2) > cg.glob_bucket_cap {
+			let new_cap usize = if cg.glob_bucket_cap == 0 {
+				128
+			} else {
+				cg.glob_bucket_cap * 2
+			};
+			rehash.globals(cg, new_cap);
+			return;
 		}
+		let gb ?[*]mut usize = cg.glob_buckets;
+		if gb != null {
+			let mask = cg.glob_bucket_cap - 1;
+			let mut idx usize = (std.hash.fnv.v1a.bits32.hash(gs.name) cast usize) & mask;
+			for gb[idx] != 0 {
+				idx = (idx + 1) & mask;
+			}
+			gb[idx] = slot_idx + 1;
+		}
+	}
 
-		/// Appends `fs` to `cg.functions` and indexes it for O(1) lookup.
-		pub fn function(cg *mut CodegenState, fs FnSlot) {
-			let slot_idx = cg.functions.len;
-			let _ = cg.functions.push(&cg.sema.aosoa.arena, fs);
-			if cg.fn_bucket_cap == 0 || (cg.functions.len * 2) > cg.fn_bucket_cap {
-				let new_cap usize = if cg.fn_bucket_cap == 0 {
-					256
-				} else {
-					cg.fn_bucket_cap * 2
-				};
-				rehash.functions(cg, new_cap);
-				return;
+	/// Appends `fs` to `cg.functions` and indexes it for O(1) lookup.
+	pub fn function(cg *mut CodegenState, fs FnSlot) {
+		let slot_idx = cg.functions.len;
+		let _ = cg.functions.push(&cg.sema.aosoa.arena, fs);
+		if cg.fn_bucket_cap == 0 || (cg.functions.len * 2) > cg.fn_bucket_cap {
+			let new_cap usize = if cg.fn_bucket_cap == 0 {
+				256
+			} else {
+				cg.fn_bucket_cap * 2
+			};
+			rehash.functions(cg, new_cap);
+			return;
+		}
+		let fb ?[*]mut usize = cg.fn_buckets;
+		if fb != null {
+			let mask = cg.fn_bucket_cap - 1;
+			let mut idx usize = (std.hash.fnv.v1a.bits32.hash(fs.name) cast usize) & mask;
+			for fb[idx] != 0 {
+				idx = (idx + 1) & mask;
 			}
-			let fb ?[*]mut usize = cg.fn_buckets;
-			if fb != null {
-				let mask = cg.fn_bucket_cap - 1;
-				let mut idx usize = (std.hash.fnv.v1a.bits32.hash(fs.name) cast usize) & mask;
-				for fb[idx] != 0 {
-					idx = (idx + 1) & mask;
-				}
-				fb[idx] = slot_idx + 1;
-			}
+			fb[idx] = slot_idx + 1;
 		}
 	}
 }

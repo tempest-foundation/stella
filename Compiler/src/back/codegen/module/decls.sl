@@ -15,199 +15,241 @@ import "middle/types.sl";
 import "std/str.sl";
 
 /// LLVM function attribute helpers.
-pub mod apply {
-	/// Function and global attribute application.
-	pub mod fn_attr {
-		/// Removes LLVM sanitizer enum attributes requested via `$!rt.sanitize(...)`.
-		pub fn sanitize(
-			a *front.aosoa.AoSoAContext,
-			attrs front.aosoa.SpanU32,
-			fn_val bind.llvm.core.Value
-		) {
-			if attrs.len == 0 || back.codegen.expressions.is_empty_ll.val(fn_val) {
-				return;
+pub mod apply.fn_attr {
+	/// Removes LLVM sanitizer enum attributes requested via `$!rt.sanitize(...)`.
+	pub fn sanitize(
+		a *front.aosoa.AoSoAContext,
+		attrs front.aosoa.SpanU32,
+		fn_val bind.llvm.core.Value
+	) {
+		if attrs.len == 0 || back.codegen.expressions.is_empty_ll.val(fn_val) {
+			return;
+		}
+		for let mut i usize = 0; i < (attrs.len cast usize); i += 1 {
+			let attr front.aosoa.AttrId = .{ raw = a.span_get(attrs, i) };
+			if !a.attr_negated(attr) || !std.str.eq(a.attr_name(attr), "rt.sanitize") {
+				continue;
 			}
-			for let mut i usize = 0; i < (attrs.len cast usize); i += 1 {
-				let attr front.aosoa.AttrId = .{ raw = a.span_get(attrs, i) };
-				if !a.attr_negated(attr) || !std.str.eq(a.attr_name(attr), "rt.sanitize") {
-					continue;
-				}
-				if a.attr_arg_count(attr) != 1 || a.attr_arg_is_str(attr, 0) {
-					continue;
-				}
-				let sel []u8 = a.attr_arg(attr, 0);
-				let mut kind_id u32 = 0;
-				if std.str.eq(sel, "address") {
-					kind_id = bind.llvm.core.enum_attr_kind(c"sanitize_address", 16);
-				} else if std.str.eq(sel, "memory") {
-					kind_id = bind.llvm.core.enum_attr_kind(c"sanitize_memory", 15);
-				} else if std.str.eq(sel, "thread") {
-					kind_id = bind.llvm.core.enum_attr_kind(c"sanitize_thread", 15);
-				}
-				if kind_id != 0 {
-					// LLVMAttributeFunctionIndex = ~0U (0xFFFFFFFF)
-					bind.llvm.core.remove_fn_enum_attr_at_index(fn_val, 0xFFFFFFFF, kind_id);
-				}
+			if a.attr_arg_count(attr) != 1 || a.attr_arg_is_str(attr, 0) {
+				continue;
+			}
+			let sel []u8 = a.attr_arg(attr, 0);
+			let mut kind_id u32 = 0;
+			if std.str.eq(sel, "address") {
+				kind_id = bind.llvm.core.enum_attr_kind(c"sanitize_address", 16);
+			} else if std.str.eq(sel, "memory") {
+				kind_id = bind.llvm.core.enum_attr_kind(c"sanitize_memory", 15);
+			} else if std.str.eq(sel, "thread") {
+				kind_id = bind.llvm.core.enum_attr_kind(c"sanitize_thread", 15);
+			}
+			if kind_id != 0 {
+				// LLVMAttributeFunctionIndex = ~0U (0xFFFFFFFF)
+				bind.llvm.core.remove_fn_enum_attr_at_index(fn_val, 0xFFFFFFFF, kind_id);
 			}
 		}
+	}
 
-		/// Records `val` in `@llvm.used` when `$link.used` is present on `attrs`.
-		pub fn used(
-			cg *mut back.codegen.expressions.CodegenState,
-			a *front.aosoa.AoSoAContext,
-			attrs front.aosoa.SpanU32,
-			val bind.llvm.core.Value
-		) {
-			if back.codegen.expressions.is_empty_ll.val(val)
-				|| !middle.sema.validation.attr.has(a, attrs, "link.used") {
-				return;
-			}
-			let _ = cg.used_globals.push(&cg.sema.aosoa.arena, val.handle);
+	/// Records `val` in `@llvm.used` when `$link.used` is present on `attrs`.
+	pub fn used(
+		cg *mut back.codegen.expressions.CodegenState,
+		a *front.aosoa.AoSoAContext,
+		attrs front.aosoa.SpanU32,
+		val bind.llvm.core.Value
+	) {
+		if back.codegen.expressions.is_empty_ll.val(val)
+			|| !middle.sema.validation.attr.has(a, attrs, "link.used") {
+			return;
 		}
+		let _ = cg.used_globals.push(&cg.sema.aosoa.arena, val.handle);
+	}
 
-		/// Applies the LLVM `naked` function attribute when `$fn.naked` is present.
-		pub fn naked(
-			cg *mut back.codegen.expressions.CodegenState,
-			a *front.aosoa.AoSoAContext,
-			attrs front.aosoa.SpanU32,
-			fn_val bind.llvm.core.Value
-		) {
-			if back.codegen.expressions.is_empty_ll.val(fn_val)
-				|| !middle.sema.validation.attr.has(a, attrs, "fn.naked") {
-				return;
-			}
-			let naked_k u32 = bind.llvm.core.enum_attr_kind(c"naked", 5);
-			if naked_k != 0 {
-				let naked_a *opaque = bind.llvm.core.create.attr.enum_kind(&cg.lc.ctx, naked_k, 0);
-				bind.llvm.core.add.attr.fn_at_index(fn_val, (~(0 cast u32)), naked_a);
-			}
+	/// Applies the LLVM `naked` function attribute when `$fn.naked` is present.
+	pub fn naked(
+		cg *mut back.codegen.expressions.CodegenState,
+		a *front.aosoa.AoSoAContext,
+		attrs front.aosoa.SpanU32,
+		fn_val bind.llvm.core.Value
+	) {
+		if back.codegen.expressions.is_empty_ll.val(fn_val)
+			|| !middle.sema.validation.attr.has(a, attrs, "fn.naked") {
+			return;
 		}
-
-		/// Applies the LLVM `memory(none)` function attribute when `$fn.pure` is present.
-		pub fn pure(
-			cg *mut back.codegen.expressions.CodegenState,
-			a *front.aosoa.AoSoAContext,
-			attrs front.aosoa.SpanU32,
-			fn_val bind.llvm.core.Value
-		) {
-			if back.codegen.expressions.is_empty_ll.val(fn_val)
-				|| !middle.sema.validation.attr.has(a, attrs, "fn.pure") {
-				return;
-			}
-			with_enum_val(cg, fn_val, (~(0 cast u32)), c"memory", 6, 0);
+		let naked_k u32 = bind.llvm.core.enum_attr_kind(c"naked", 5);
+		if naked_k != 0 {
+			let naked_a *opaque = bind.llvm.core.create.attr.enum_kind(&cg.lc.ctx, naked_k, 0);
+			bind.llvm.core.add.attr.fn_at_index(fn_val, (~(0 cast u32)), naked_a);
 		}
+	}
 
-		/// Applies LLVM `alwaysinline` or `noinline` when `$opt.inline` or `$!opt.inline` is set.
-		pub fn inline_hint(
-			cg *mut back.codegen.expressions.CodegenState,
-			a *front.aosoa.AoSoAContext,
-			attrs front.aosoa.SpanU32,
-			fn_val bind.llvm.core.Value
-		) {
-			if back.codegen.expressions.is_empty_ll.val(fn_val) || attrs.len == 0 {
-				return;
-			}
-			if middle.sema.validation.attr.has(a, attrs, "opt.inline") {
-				enum_attr(cg, fn_val, (~(0 cast u32)), c"alwaysinline", 12);
-			} else if middle.sema.validation.attr.has_negated(a, attrs, "opt.inline") {
-				enum_attr(cg, fn_val, (~(0 cast u32)), c"noinline", 8);
-			}
+	/// Applies the LLVM `memory(none)` function attribute when `$fn.pure` is present.
+	pub fn pure(
+		cg *mut back.codegen.expressions.CodegenState,
+		a *front.aosoa.AoSoAContext,
+		attrs front.aosoa.SpanU32,
+		fn_val bind.llvm.core.Value
+	) {
+		if back.codegen.expressions.is_empty_ll.val(fn_val)
+			|| !middle.sema.validation.attr.has(a, attrs, "fn.pure") {
+			return;
 		}
+		with_enum_val(cg, fn_val, (~(0 cast u32)), c"memory", 6, 0);
+	}
 
-		/// Applies LLVM's `captures(none)` attribute to parameter index `p_idx` (1-based).
-		pub fn captures_none(
-			cg *mut back.codegen.expressions.CodegenState,
-			fn_val bind.llvm.core.Value,
-			p_idx u32
-		) {
-			if !back.codegen.expressions.is_empty_ll.val(fn_val) {
-				with_enum_val(cg, fn_val, p_idx, c"captures", 8, 0);
-			}
+	/// Applies LLVM `alwaysinline` or `noinline` when `$opt.inline` or `$!opt.inline` is set.
+	pub fn inline_hint(
+		cg *mut back.codegen.expressions.CodegenState,
+		a *front.aosoa.AoSoAContext,
+		attrs front.aosoa.SpanU32,
+		fn_val bind.llvm.core.Value
+	) {
+		if back.codegen.expressions.is_empty_ll.val(fn_val) || attrs.len == 0 {
+			return;
 		}
-
-		fn with_enum_val(
-			cg *mut back.codegen.expressions.CodegenState,
-			fn_val bind.llvm.core.Value,
-			idx u32,
-			name [*]u8,
-			len usize,
-			val u64
-		) {
-			let k u32 = bind.llvm.core.enum_attr_kind(name, len);
-			if k != 0 {
-				let a *opaque = bind.llvm.core.create.attr.enum_kind(&cg.lc.ctx, k, val);
-				bind.llvm.core.add.attr.fn_at_index(fn_val, idx, a);
-			}
+		if middle.sema.validation.attr.has(a, attrs, "opt.inline") {
+			enum_attr(cg, fn_val, (~(0 cast u32)), c"alwaysinline", 12);
+		} else if middle.sema.validation.attr.has_negated(a, attrs, "opt.inline") {
+			enum_attr(cg, fn_val, (~(0 cast u32)), c"noinline", 8);
 		}
+	}
 
-		fn enum_attr(
-			cg *mut back.codegen.expressions.CodegenState,
-			fn_val bind.llvm.core.Value,
-			idx u32,
-			name [*]u8,
-			len usize
-		) {
-			with_enum_val(cg, fn_val, idx, name, len, 0);
+	/// Applies LLVM's `captures(none)` attribute to parameter index `p_idx` (1-based).
+	pub fn captures_none(
+		cg *mut back.codegen.expressions.CodegenState,
+		fn_val bind.llvm.core.Value,
+		p_idx u32
+	) {
+		if !back.codegen.expressions.is_empty_ll.val(fn_val) {
+			with_enum_val(cg, fn_val, p_idx, c"captures", 8, 0);
 		}
+	}
 
-		fn ptr_deref(
-			cg *mut back.codegen.expressions.CodegenState,
-			fn_val bind.llvm.core.Value,
-			idx u32,
-			ty ?*mut middle.types.StType
-		) {
-			let sz = back.codegen.types.ptr_deref_bytes(&cg.lc.td, ty);
-			if sz == 0 {
-				return;
-			}
-			if back.codegen.types.param_ty.is_nonnull_ptr(ty) {
-				with_enum_val(cg, fn_val, idx, c"dereferenceable", 15, sz);
+	fn with_enum_val(
+		cg *mut back.codegen.expressions.CodegenState,
+		fn_val bind.llvm.core.Value,
+		idx u32,
+		name [*]u8,
+		len usize,
+		val u64
+	) {
+		let k u32 = bind.llvm.core.enum_attr_kind(name, len);
+		if k != 0 {
+			let a *opaque = bind.llvm.core.create.attr.enum_kind(&cg.lc.ctx, k, val);
+			bind.llvm.core.add.attr.fn_at_index(fn_val, idx, a);
+		}
+	}
+
+	fn enum_attr(
+		cg *mut back.codegen.expressions.CodegenState,
+		fn_val bind.llvm.core.Value,
+		idx u32,
+		name [*]u8,
+		len usize
+	) {
+		with_enum_val(cg, fn_val, idx, name, len, 0);
+	}
+
+	fn ptr_deref(
+		cg *mut back.codegen.expressions.CodegenState,
+		fn_val bind.llvm.core.Value,
+		idx u32,
+		ty ?*mut middle.types.StType
+	) {
+		let sz = back.codegen.types.ptr_deref_bytes(&cg.lc.td, ty);
+		if sz == 0 {
+			return;
+		}
+		if back.codegen.types.param_ty.is_nonnull_ptr(ty) {
+			with_enum_val(cg, fn_val, idx, c"dereferenceable", 15, sz);
+		} else {
+			with_enum_val(cg, fn_val, idx, c"dereferenceable_or_null", 23, sz);
+		}
+	}
+
+	fn storage_ptr(
+		cg *mut back.codegen.expressions.CodegenState,
+		fn_val bind.llvm.core.Value,
+		idx u32,
+		storage_ty bind.llvm.core.Type
+	) {
+		let sz = bind.llvm.target.data.abi.size(&cg.lc.td, storage_ty);
+		if sz > 0 {
+			with_enum_val(cg, fn_val, idx, c"dereferenceable", 15, sz);
+		}
+		let al = bind.llvm.target.data.abi.alignment(&cg.lc.td, storage_ty) cast u64;
+		if al > 0 {
+			with_enum_val(cg, fn_val, idx, c"align", 5, al);
+		}
+	}
+
+	/// Executes `fn_abi_attrs`.
+	pub fn abi(
+		cg *mut back.codegen.expressions.CodegenState,
+		fn_val bind.llvm.core.Value,
+		fn_st *mut middle.types.StType
+	) {
+		let u *mut middle.types.StType = middle.types.underlying(fn_st);
+		if u.kind != middle.types.TypeKind.Function {
+			return;
+		}
+		let ret_u *mut middle.types.StType = middle.types.underlying(u.return_type());
+		if ret_u.kind == middle.types.TypeKind.Never {
+			enum_attr(cg, fn_val, (~(0 cast u32)), c"noreturn", 8);
+		}
+		if u.is_pure {
+			let mem_k u32 = bind.llvm.core.enum_attr_kind(c"memory", 6);
+			if mem_k != 0 {
+				let mem_a *opaque = bind.llvm.core.create.attr.enum_kind(&cg.lc.ctx, mem_k, 0);
+				bind.llvm.core.add.attr.fn_at_index(fn_val, (~(0 cast u32)), mem_a);
 			} else {
-				with_enum_val(cg, fn_val, idx, c"dereferenceable_or_null", 23, sz);
+				enum_attr(cg, fn_val, (~(0 cast u32)), c"readnone", 8);
 			}
 		}
-
-		fn storage_ptr(
-			cg *mut back.codegen.expressions.CodegenState,
-			fn_val bind.llvm.core.Value,
-			idx u32,
-			storage_ty bind.llvm.core.Type
-		) {
-			let sz = bind.llvm.target.data.abi.size(&cg.lc.td, storage_ty);
-			if sz > 0 {
-				with_enum_val(cg, fn_val, idx, c"dereferenceable", 15, sz);
+		if u.fn_abi == middle.types.AbiKind.Stella {
+			bind.llvm.core.set.call_conv.function(fn_val, 8);
+			if back.codegen.types.param_ty.is_noundef(u.return_type()) {
+				enum_attr(cg, fn_val, 0, c"noundef", 7);
 			}
-			let al = bind.llvm.target.data.abi.alignment(&cg.lc.td, storage_ty) cast u64;
-			if al > 0 {
-				with_enum_val(cg, fn_val, idx, c"align", 5, al);
+			if back.codegen.types.param_ty.is_nonnull_ptr(u.return_type()) {
+				enum_attr(cg, fn_val, 0, c"nonnull", 7);
 			}
-		}
-
-		/// Executes `fn_abi_attrs`.
-		pub fn abi(
-			cg *mut back.codegen.expressions.CodegenState,
-			fn_val bind.llvm.core.Value,
-			fn_st *mut middle.types.StType
-		) {
-			let u *mut middle.types.StType = middle.types.underlying(fn_st);
-			if u.kind != middle.types.TypeKind.Function {
-				return;
-			}
-			let ret_u *mut middle.types.StType = middle.types.underlying(u.return_type());
-			if ret_u.kind == middle.types.TypeKind.Never {
-				enum_attr(cg, fn_val, (~(0 cast u32)), c"noreturn", 8);
-			}
-			if u.is_pure {
-				let mem_k u32 = bind.llvm.core.enum_attr_kind(c"memory", 6);
-				if mem_k != 0 {
-					let mem_a *opaque = bind.llvm.core.create.attr.enum_kind(&cg.lc.ctx, mem_k, 0);
-					bind.llvm.core.add.attr.fn_at_index(fn_val, (~(0 cast u32)), mem_a);
-				} else {
-					enum_attr(cg, fn_val, (~(0 cast u32)), c"readnone", 8);
+			ptr_deref(cg, fn_val, 0, u.return_type());
+			for let mut i usize = 0; i < u.fn_params.len; i += 1 {
+				let p_st = u.fn_params.data[i];
+				let p_idx = (i + 1) cast u32;
+				if back.codegen.types.param_ty.is_noundef(p_st) {
+					enum_attr(cg, fn_val, p_idx, c"noundef", 7);
 				}
+				if back.codegen.types.param_ty.is_nonnull_ptr(p_st) {
+					enum_attr(cg, fn_val, p_idx, c"nonnull", 7);
+				}
+				ptr_deref(cg, fn_val, p_idx, p_st);
 			}
-			if u.fn_abi == middle.types.AbiKind.Stella {
-				bind.llvm.core.set.call_conv.function(fn_val, 8);
+			return;
+		}
+		if u.fn_abi == middle.types.AbiKind.C {
+			let ret_abi back.codegen.types.CAbiArg = back.codegen.types.classify_c_abi(
+				&cg.lc.ctx,
+				&cg.lc.td,
+				u.return_type(),
+				true
+			);
+			let mut p_idx u32 = 1;
+			if ret_abi.kind == back.codegen.types.CAbiKind.SRet {
+				let sret_k u32 = bind.llvm.core.enum_attr_kind(c"sret", 4);
+				let sret_a *opaque = bind.llvm.core.create.attr.ty(
+					&cg.lc.ctx,
+					sret_k,
+					ret_abi.storage_ty
+				);
+				bind.llvm.core.add.attr.fn_at_index(fn_val, p_idx, sret_a);
+				enum_attr(cg, fn_val, p_idx, c"noundef", 7);
+				enum_attr(cg, fn_val, p_idx, c"nonnull", 7);
+				enum_attr(cg, fn_val, p_idx, c"noalias", 7);
+				enum_attr(cg, fn_val, p_idx, c"writable", 8);
+				enum_attr(cg, fn_val, p_idx, c"captures", 8);
+				storage_ptr(cg, fn_val, p_idx, ret_abi.storage_ty);
+				p_idx += 1;
+			} else if ret_abi.kind == back.codegen.types.CAbiKind.Direct {
 				if back.codegen.types.param_ty.is_noundef(u.return_type()) {
 					enum_attr(cg, fn_val, 0, c"noundef", 7);
 				}
@@ -215,9 +257,35 @@ pub mod apply {
 					enum_attr(cg, fn_val, 0, c"nonnull", 7);
 				}
 				ptr_deref(cg, fn_val, 0, u.return_type());
-				for let mut i usize = 0; i < u.fn_params.len; i += 1 {
-					let p_st = u.fn_params.data[i];
-					let p_idx = (i + 1) cast u32;
+				let ext = back.codegen.types.c_abi.ext_attr(&cg.lc.td, u.return_type());
+				if ext != null {
+					enum_attr(cg, fn_val, 0, ext, 7);
+				}
+			}
+			for let mut i usize = 0; i < u.fn_params.len; i += 1 {
+				let p_st *mut middle.types.StType = u.fn_params.data[i];
+				let pa back.codegen.types.CAbiArg = back.codegen.types.classify_c_abi(
+					&cg.lc.ctx,
+					&cg.lc.td,
+					p_st,
+					false
+				);
+				if pa.kind == back.codegen.types.CAbiKind.ByVal {
+					let byval_k u32 = bind.llvm.core.enum_attr_kind(c"byval", 5);
+					let byval_a *opaque = bind.llvm.core.create.attr.ty(
+						&cg.lc.ctx,
+						byval_k,
+						pa.storage_ty
+					);
+					bind.llvm.core.add.attr.fn_at_index(fn_val, p_idx, byval_a);
+					enum_attr(cg, fn_val, p_idx, c"noundef", 7);
+					enum_attr(cg, fn_val, p_idx, c"nonnull", 7);
+					storage_ptr(cg, fn_val, p_idx, pa.storage_ty);
+				} else if pa.kind == back.codegen.types.CAbiKind.Indirect {
+					enum_attr(cg, fn_val, p_idx, c"noundef", 7);
+					enum_attr(cg, fn_val, p_idx, c"nonnull", 7);
+					storage_ptr(cg, fn_val, p_idx, pa.storage_ty);
+				} else {
 					if back.codegen.types.param_ty.is_noundef(p_st) {
 						enum_attr(cg, fn_val, p_idx, c"noundef", 7);
 					}
@@ -225,83 +293,12 @@ pub mod apply {
 						enum_attr(cg, fn_val, p_idx, c"nonnull", 7);
 					}
 					ptr_deref(cg, fn_val, p_idx, p_st);
-				}
-				return;
-			}
-			if u.fn_abi == middle.types.AbiKind.C {
-				let ret_abi back.codegen.types.CAbiArg = back.codegen.types.classify_c_abi(
-					&cg.lc.ctx,
-					&cg.lc.td,
-					u.return_type(),
-					true
-				);
-				let mut p_idx u32 = 1;
-				if ret_abi.kind == back.codegen.types.CAbiKind.SRet {
-					let sret_k u32 = bind.llvm.core.enum_attr_kind(c"sret", 4);
-					let sret_a *opaque = bind.llvm.core.create.attr.ty(
-						&cg.lc.ctx,
-						sret_k,
-						ret_abi.storage_ty
-					);
-					bind.llvm.core.add.attr.fn_at_index(fn_val, p_idx, sret_a);
-					enum_attr(cg, fn_val, p_idx, c"noundef", 7);
-					enum_attr(cg, fn_val, p_idx, c"nonnull", 7);
-					enum_attr(cg, fn_val, p_idx, c"noalias", 7);
-					enum_attr(cg, fn_val, p_idx, c"writable", 8);
-					enum_attr(cg, fn_val, p_idx, c"captures", 8);
-					storage_ptr(cg, fn_val, p_idx, ret_abi.storage_ty);
-					p_idx += 1;
-				} else if ret_abi.kind == back.codegen.types.CAbiKind.Direct {
-					if back.codegen.types.param_ty.is_noundef(u.return_type()) {
-						enum_attr(cg, fn_val, 0, c"noundef", 7);
-					}
-					if back.codegen.types.param_ty.is_nonnull_ptr(u.return_type()) {
-						enum_attr(cg, fn_val, 0, c"nonnull", 7);
-					}
-					ptr_deref(cg, fn_val, 0, u.return_type());
-					let ext = back.codegen.types.c_abi.ext_attr(&cg.lc.td, u.return_type());
+					let ext = back.codegen.types.c_abi.ext_attr(&cg.lc.td, p_st);
 					if ext != null {
-						enum_attr(cg, fn_val, 0, ext, 7);
+						enum_attr(cg, fn_val, p_idx, ext, 7);
 					}
 				}
-				for let mut i usize = 0; i < u.fn_params.len; i += 1 {
-					let p_st *mut middle.types.StType = u.fn_params.data[i];
-					let pa back.codegen.types.CAbiArg = back.codegen.types.classify_c_abi(
-						&cg.lc.ctx,
-						&cg.lc.td,
-						p_st,
-						false
-					);
-					if pa.kind == back.codegen.types.CAbiKind.ByVal {
-						let byval_k u32 = bind.llvm.core.enum_attr_kind(c"byval", 5);
-						let byval_a *opaque = bind.llvm.core.create.attr.ty(
-							&cg.lc.ctx,
-							byval_k,
-							pa.storage_ty
-						);
-						bind.llvm.core.add.attr.fn_at_index(fn_val, p_idx, byval_a);
-						enum_attr(cg, fn_val, p_idx, c"noundef", 7);
-						enum_attr(cg, fn_val, p_idx, c"nonnull", 7);
-						storage_ptr(cg, fn_val, p_idx, pa.storage_ty);
-					} else if pa.kind == back.codegen.types.CAbiKind.Indirect {
-						enum_attr(cg, fn_val, p_idx, c"noundef", 7);
-						enum_attr(cg, fn_val, p_idx, c"nonnull", 7);
-						storage_ptr(cg, fn_val, p_idx, pa.storage_ty);
-					} else {
-						if back.codegen.types.param_ty.is_noundef(p_st) {
-							enum_attr(cg, fn_val, p_idx, c"noundef", 7);
-						}
-						if back.codegen.types.param_ty.is_nonnull_ptr(p_st) {
-							enum_attr(cg, fn_val, p_idx, c"nonnull", 7);
-						}
-						ptr_deref(cg, fn_val, p_idx, p_st);
-						let ext = back.codegen.types.c_abi.ext_attr(&cg.lc.td, p_st);
-						if ext != null {
-							enum_attr(cg, fn_val, p_idx, ext, 7);
-						}
-					}
-					p_idx += 1;
-				}
+				p_idx += 1;
 			}
 		}
 	}

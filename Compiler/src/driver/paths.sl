@@ -310,94 +310,91 @@ pub mod resolve {
 }
 
 /// Runtime and library directory collection helpers.
-pub mod collect {
-	/// Directory collection helpers.
-	pub mod dirs {
-		/// Collects Stella runtime directories (`start.o`, `stellalib.*`) with priority:
-		/// Env > Exe-relative > Built-in list.
-		pub fn runtime(
-		arena *mut front.aosoa.NodeArena,
-		argv0 []u8,
-		out *mut std.collections.Vector<[]u8, std.mem.page.Allocator>
-	) {
-		// 1. Environment variables.
-		let mut env_rt std.collections.Vector<[]u8, std.mem.page.Allocator> =
-			std.collections.Vector<[]u8, std.mem.page.Allocator>.init(driver.cli.page_allocator());
-		env_get.colon(arena, "STELLA_RUNTIME_PATH", &env_rt);
-		let env_rt_slice [][]u8 = env_rt.as_slice();
-		for let mut i usize = 0; i < env_rt_slice.len; i += 1 {
-			add.dir_if_exists(arena, out, env_rt_slice[i]);
-		}
-		env_rt.deinit();
+pub mod collect.dirs {
+	/// Collects Stella runtime directories (`start.o`, `stellalib.*`) with priority:
+	/// Env > Exe-relative > Built-in list.
+	pub fn runtime(
+	arena *mut front.aosoa.NodeArena,
+	argv0 []u8,
+	out *mut std.collections.Vector<[]u8, std.mem.page.Allocator>
+) {
+	// 1. Environment variables.
+	let mut env_rt std.collections.Vector<[]u8, std.mem.page.Allocator> =
+		std.collections.Vector<[]u8, std.mem.page.Allocator>.init(driver.cli.page_allocator());
+	env_get.colon(arena, "STELLA_RUNTIME_PATH", &env_rt);
+	let env_rt_slice [][]u8 = env_rt.as_slice();
+	for let mut i usize = 0; i < env_rt_slice.len; i += 1 {
+		add.dir_if_exists(arena, out, env_rt_slice[i]);
+	}
+	env_rt.deinit();
 
-		let mut env_prefixes std.collections.Vector<[]u8, std.mem.page.Allocator> =
-			std.collections.Vector<[]u8, std.mem.page.Allocator>.init(driver.cli.page_allocator());
-		env_get.colon(arena, "STELLA_PREFIX", &env_prefixes);
-		add.prefix_subdirs(arena, &env_prefixes, "lib/stella", "lib64/stella", out);
-		env_prefixes.deinit();
+	let mut env_prefixes std.collections.Vector<[]u8, std.mem.page.Allocator> =
+		std.collections.Vector<[]u8, std.mem.page.Allocator>.init(driver.cli.page_allocator());
+	env_get.colon(arena, "STELLA_PREFIX", &env_prefixes);
+	add.prefix_subdirs(arena, &env_prefixes, "lib/stella", "lib64/stella", out);
+	env_prefixes.deinit();
 
-		// 2. Executable-relative prefix.
-		let exe_prefix []u8 = resolve.exe_prefix(arena, argv0);
-		if exe_prefix.len > 0 {
-			add.dir_if_exists(arena, out, path.join(arena, exe_prefix, "lib/stella"));
-			add.dir_if_exists(arena, out, path.join(arena, exe_prefix, "lib64/stella"));
-		}
-
-		// 3. Built-in fallback directory list.
-		let home []u8 = env_get.str_val(arena, "HOME");
-		if home.len > 0 {
-			add.dir_if_exists(arena, out, path.join(arena, home, ".local/lib/stella"));
-		}
-		add.dir_if_exists(arena, out, "/usr/local/lib/stella");
-		add.dir_if_exists(arena, out, "/usr/local/lib64/stella");
-		add.dir_if_exists(arena, out, "/usr/lib/stella");
-		add.dir_if_exists(arena, out, "/usr/lib64/stella");
-		add.dir_if_exists(arena, out, "/opt/stella/lib/stella");
-		add.dir_if_exists(arena, out, "/opt/stella/lib64/stella");
+	// 2. Executable-relative prefix.
+	let exe_prefix []u8 = resolve.exe_prefix(arena, argv0);
+	if exe_prefix.len > 0 {
+		add.dir_if_exists(arena, out, path.join(arena, exe_prefix, "lib/stella"));
+		add.dir_if_exists(arena, out, path.join(arena, exe_prefix, "lib64/stella"));
 	}
 
-		/// Collects native library search directories (`-L`) with priority:
-		/// Env > Exe-relative > Built-in list.
-		pub fn lib(
-		arena *mut front.aosoa.NodeArena,
-		argv0 []u8,
-		out *mut std.collections.Vector<[]u8, std.mem.page.Allocator>
-	) {
-		// 1. Environment variables.
-		let mut env_libs std.collections.Vector<[]u8, std.mem.page.Allocator> =
-			std.collections.Vector<[]u8, std.mem.page.Allocator>.init(driver.cli.page_allocator());
-		env_get.colon(arena, "LIBRARY_PATH", &env_libs);
-		let env_lib_slice [][]u8 = env_libs.as_slice();
-		for let mut i usize = 0; i < env_lib_slice.len; i += 1 {
-			add.dir_if_exists(arena, out, env_lib_slice[i]);
-		}
-		env_libs.deinit();
+	// 3. Built-in fallback directory list.
+	let home []u8 = env_get.str_val(arena, "HOME");
+	if home.len > 0 {
+		add.dir_if_exists(arena, out, path.join(arena, home, ".local/lib/stella"));
+	}
+	add.dir_if_exists(arena, out, "/usr/local/lib/stella");
+	add.dir_if_exists(arena, out, "/usr/local/lib64/stella");
+	add.dir_if_exists(arena, out, "/usr/lib/stella");
+	add.dir_if_exists(arena, out, "/usr/lib64/stella");
+	add.dir_if_exists(arena, out, "/opt/stella/lib/stella");
+	add.dir_if_exists(arena, out, "/opt/stella/lib64/stella");
+}
 
-		let mut env_prefixes std.collections.Vector<[]u8, std.mem.page.Allocator> =
-			std.collections.Vector<[]u8, std.mem.page.Allocator>.init(driver.cli.page_allocator());
-		env_get.colon(arena, "STELLA_PREFIX", &env_prefixes);
-		add.prefix_subdirs(arena, &env_prefixes, "lib", "lib64", out);
-		env_prefixes.deinit();
+	/// Collects native library search directories (`-L`) with priority:
+	/// Env > Exe-relative > Built-in list.
+	pub fn lib(
+	arena *mut front.aosoa.NodeArena,
+	argv0 []u8,
+	out *mut std.collections.Vector<[]u8, std.mem.page.Allocator>
+) {
+	// 1. Environment variables.
+	let mut env_libs std.collections.Vector<[]u8, std.mem.page.Allocator> =
+		std.collections.Vector<[]u8, std.mem.page.Allocator>.init(driver.cli.page_allocator());
+	env_get.colon(arena, "LIBRARY_PATH", &env_libs);
+	let env_lib_slice [][]u8 = env_libs.as_slice();
+	for let mut i usize = 0; i < env_lib_slice.len; i += 1 {
+		add.dir_if_exists(arena, out, env_lib_slice[i]);
+	}
+	env_libs.deinit();
 
-		// 2. Executable-relative prefix.
-		let exe_prefix []u8 = resolve.exe_prefix(arena, argv0);
-		if exe_prefix.len > 0 {
-			add.dir_if_exists(arena, out, path.join(arena, exe_prefix, "lib"));
-			add.dir_if_exists(arena, out, path.join(arena, exe_prefix, "lib64"));
-		}
+	let mut env_prefixes std.collections.Vector<[]u8, std.mem.page.Allocator> =
+		std.collections.Vector<[]u8, std.mem.page.Allocator>.init(driver.cli.page_allocator());
+	env_get.colon(arena, "STELLA_PREFIX", &env_prefixes);
+	add.prefix_subdirs(arena, &env_prefixes, "lib", "lib64", out);
+	env_prefixes.deinit();
 
-		// 3. Built-in fallback directory list.
-		let home []u8 = env_get.str_val(arena, "HOME");
-		if home.len > 0 {
-			add.dir_if_exists(arena, out, path.join(arena, home, ".local/lib"));
-		}
-		add.dir_if_exists(arena, out, "/usr/local/lib");
-		add.dir_if_exists(arena, out, "/usr/local/lib64");
-		add.dir_if_exists(arena, out, "/usr/lib");
-		add.dir_if_exists(arena, out, "/usr/lib64");
-		add.dir_if_exists(arena, out, "/lib");
-		add.dir_if_exists(arena, out, "/lib64");
-		}
+	// 2. Executable-relative prefix.
+	let exe_prefix []u8 = resolve.exe_prefix(arena, argv0);
+	if exe_prefix.len > 0 {
+		add.dir_if_exists(arena, out, path.join(arena, exe_prefix, "lib"));
+		add.dir_if_exists(arena, out, path.join(arena, exe_prefix, "lib64"));
+	}
+
+	// 3. Built-in fallback directory list.
+	let home []u8 = env_get.str_val(arena, "HOME");
+	if home.len > 0 {
+		add.dir_if_exists(arena, out, path.join(arena, home, ".local/lib"));
+	}
+	add.dir_if_exists(arena, out, "/usr/local/lib");
+	add.dir_if_exists(arena, out, "/usr/local/lib64");
+	add.dir_if_exists(arena, out, "/usr/lib");
+	add.dir_if_exists(arena, out, "/usr/lib64");
+	add.dir_if_exists(arena, out, "/lib");
+	add.dir_if_exists(arena, out, "/lib64");
 	}
 }
 

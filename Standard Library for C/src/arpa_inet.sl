@@ -22,42 +22,40 @@ fn hex_val(c u8) types.int {
 	-1
 }
 
-mod parse {
-	pub fn ipv4(src [*]u8, out [*]mut u8) bool {
-		let mut i usize = 0;
-		let mut part usize = 0;
-		for part < 4 {
-			let c = src[i];
-			if c < '0' || c > '9' {
-				return false;
-			}
-			let mut val u32 = 0;
-			let mut digits usize = 0;
-			if c == '0' && src[i + 1] >= '0' && src[i + 1] <= '9' {
-				return false;
-			}
-			for src[i] >= '0' && src[i] <= '9' {
-				val = val * 10 + ((src[i] - '0') cast u32);
-				if val > 255 {
-					return false;
-				}
-				digits += 1;
-				i += 1;
-			}
-			if digits == 0 {
-				return false;
-			}
-			out[part] = val cast _;
-			part += 1;
-			if part < 4 {
-				if src[i] != '.' {
-					return false;
-				}
-				i += 1;
-			}
+pub fn parse.ipv4(src [*]u8, out [*]mut u8) bool {
+	let mut i usize = 0;
+	let mut part usize = 0;
+	for part < 4 {
+		let c = src[i];
+		if c < '0' || c > '9' {
+			return false;
 		}
-		src[i] == 0
+		let mut val u32 = 0;
+		let mut digits usize = 0;
+		if c == '0' && src[i + 1] >= '0' && src[i + 1] <= '9' {
+			return false;
+		}
+		for src[i] >= '0' && src[i] <= '9' {
+			val = val * 10 + ((src[i] - '0') cast u32);
+			if val > 255 {
+				return false;
+			}
+			digits += 1;
+			i += 1;
+		}
+		if digits == 0 {
+			return false;
+		}
+		out[part] = val cast _;
+		part += 1;
+		if part < 4 {
+			if src[i] != '.' {
+				return false;
+			}
+			i += 1;
+		}
 	}
+	src[i] == 0
 }
 
 fn format_ipv4(src [*]u8, dst [*]mut u8, size usize) bool {
@@ -94,68 +92,66 @@ fn format_ipv4(src [*]u8, dst [*]mut u8, size usize) bool {
 	true
 }
 
-mod parse {
-	pub fn ipv6(src [*]u8, out [*]mut u8) bool {
-		let mut words [8]u16 = [0, 0, 0, 0, 0, 0, 0, 0];
-		let mut nwords usize = 0;
-		let mut compress types.int = -1;
-		let mut i usize = 0;
-		if src[0] == ':' {
-			if src[1] != ':' { return false; }
-			compress = 0;
-			i = 2;
+pub fn parse.ipv6(src [*]u8, out [*]mut u8) bool {
+	let mut words [8]u16 = [0, 0, 0, 0, 0, 0, 0, 0];
+	let mut nwords usize = 0;
+	let mut compress types.int = -1;
+	let mut i usize = 0;
+	if src[0] == ':' {
+		if src[1] != ':' { return false; }
+		compress = 0;
+		i = 2;
+	}
+	for src[i] != 0 {
+		if nwords >= 8 { return false; }
+		if src[i] == ':' {
+			if compress >= 0 { return false; }
+			compress = nwords cast _;
+			i += 1;
+			continue;
 		}
-		for src[i] != 0 {
-			if nwords >= 8 { return false; }
-			if src[i] == ':' {
-				if compress >= 0 { return false; }
-				compress = nwords cast _;
-				i += 1;
-				continue;
-			}
-			let mut val u32 = 0;
-			let mut digits usize = 0;
-			for digits < 4 {
-				let hv = hex_val(src[i]);
-				if hv < 0 { break; }
-				val = (val << 4) | (hv cast u32);
-				digits += 1;
-				i += 1;
-			}
-			if digits == 0 { return false; }
-			words[nwords] = val cast _;
-			nwords += 1;
-			if src[i] == ':' {
-				i += 1;
-				if src[i] == 0 { return false; }
-			} else if src[i] != 0 {
-				return false;
-			}
+		let mut val u32 = 0;
+		let mut digits usize = 0;
+		for digits < 4 {
+			let hv = hex_val(src[i]);
+			if hv < 0 { break; }
+			val = (val << 4) | (hv cast u32);
+			digits += 1;
+			i += 1;
 		}
-		if compress >= 0 {
-			let zeros = 8 - nwords;
-			let mut j usize = 8;
-			let c = compress cast usize;
-			for j > c + zeros {
-				j -= 1;
-				words[j] = words[j - zeros];
-			}
-			let mut k = c;
-			for k < c + zeros {
-				words[k] = 0;
-				k += 1;
-			}
-		} else if nwords != 8 {
+		if digits == 0 { return false; }
+		words[nwords] = val cast _;
+		nwords += 1;
+		if src[i] == ':' {
+			i += 1;
+			if src[i] == 0 { return false; }
+		} else if src[i] != 0 {
 			return false;
 		}
-		let mut w usize = 0;
-		for w < 8 {
-			out[w * 2] = (words[w] >> 8) cast _;
-			out[w * 2 + 1] = (words[w] & 0xff) cast _;
-			w += 1;
-		}
-		true
 	}
+	if compress >= 0 {
+		let zeros = 8 - nwords;
+		let mut j usize = 8;
+		let c = compress cast usize;
+		for j > c + zeros {
+			j -= 1;
+			words[j] = words[j - zeros];
+		}
+		let mut k = c;
+		for k < c + zeros {
+			words[k] = 0;
+			k += 1;
+		}
+	} else if nwords != 8 {
+		return false;
+	}
+	let mut w usize = 0;
+	for w < 8 {
+		out[w * 2] = (words[w] >> 8) cast _;
+		out[w * 2 + 1] = (words[w] & 0xff) cast _;
+		w += 1;
+	}
+	true
 }
 
 /// Converts IPv4 dotted-decimal string `cp` to network-byte-order `u32`.

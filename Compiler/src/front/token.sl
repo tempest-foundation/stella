@@ -35,49 +35,46 @@ pub enum OpVariant u8 {
 	Sat
 }
 
-/// Helper functions for `Op` values.
-pub mod op {
-	/// Returns the source text representation of `o` with `variant`.
-	$fn.pure
-	pub fn text(o Op, variant OpVariant) []u8 {
-		match o {
-			.Add => {
-				match variant {
-					.Wrap => "+%",
-					.Sat => "+|",
-					.Normal => "+"
-				}
+/// Returns the source text representation of `o` with `variant`.
+$fn.pure
+pub fn op.text(o Op, variant OpVariant) []u8 {
+	match o {
+		.Add => {
+			match variant {
+				.Wrap => "+%",
+				.Sat => "+|",
+				.Normal => "+"
 			}
-			.Sub => {
-				match variant {
-					.Wrap => "-%",
-					.Sat => "-|",
-					.Normal => "-"
-				}
-			}
-			.Mul => {
-				match variant {
-					.Wrap => "*%",
-					.Sat => "*|",
-					.Normal => "*"
-				}
-			}
-			.Div => "/",
-			.Mod => "%",
-			.BitAnd => "&",
-			.BitOr => "|",
-			.BitXor => "^",
-			.Shl => "<<",
-			.Shr => ">>",
-			.Eq => "==",
-			.Ne => "!=",
-			.Lt => "<",
-			.Le => "<=",
-			.Gt => ">",
-			.Ge => ">=",
-			.LogicalAnd => "&&",
-			.LogicalOr => "||"
 		}
+		.Sub => {
+			match variant {
+				.Wrap => "-%",
+				.Sat => "-|",
+				.Normal => "-"
+			}
+		}
+		.Mul => {
+			match variant {
+				.Wrap => "*%",
+				.Sat => "*|",
+				.Normal => "*"
+			}
+		}
+		.Div => "/",
+		.Mod => "%",
+		.BitAnd => "&",
+		.BitOr => "|",
+		.BitXor => "^",
+		.Shl => "<<",
+		.Shr => ">>",
+		.Eq => "==",
+		.Ne => "!=",
+		.Lt => "<",
+		.Le => "<=",
+		.Gt => ">",
+		.Ge => ">=",
+		.LogicalAnd => "&&",
+		.LogicalOr => "||"
 	}
 }
 

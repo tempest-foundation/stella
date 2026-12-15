@@ -3,9 +3,7 @@ import "./errno.sl";
 import "./sys/linux.sl";
 import "./types.sl";
 
-mod nr {
-	pub const let IOCTL u64 = 16;
-}
+pub const let nr.IOCTL u64 = 16;
 
 mod req {
 	pub const let TCGETS u64 = 0x5401;

@@ -2,44 +2,42 @@ import "build/build.sl";
 import "std/env.sl";
 import "std/mem.sl";
 
-mod find {
-	pub mod root {
-		pub fn std(alloc *mut std.mem.page.Allocator) []u8 {
-			let mut buf [4096]u8;
-			match std.env.get("STELLA_STD_DIR", buf[..]) {
-				.Some(v) => {
-					if v.len > 0 {
-						return build.fs.path.dupe(alloc, v);
-					}
-				}
-				.None => {}
-			}
-			let candidates = [
-				"/usr/local/share/stella",
-				"/usr/share/stella"
-			];
-			for let mut i usize = 0; i < candidates.len; i += 1 {
-				let probe = build.fs.path.join(alloc, candidates[i], "std/err.sl");
-				if build.fs.file.exists(alloc, probe) {
-					return candidates[i];
+mod find.root {
+	pub fn std(alloc *mut std.mem.page.Allocator) []u8 {
+		let mut buf [4096]u8;
+		match std.env.get("STELLA_STD_DIR", buf[..]) {
+			.Some(v) => {
+				if v.len > 0 {
+					return build.fs.path.dupe(alloc, v);
 				}
 			}
-			"/usr/local/share/stella"
+			.None => {}
 		}
+		let candidates = [
+			"/usr/local/share/stella",
+			"/usr/share/stella"
+		];
+		for let mut i usize = 0; i < candidates.len; i += 1 {
+			let probe = build.fs.path.join(alloc, candidates[i], "std/err.sl");
+			if build.fs.file.exists(alloc, probe) {
+				return candidates[i];
+			}
+		}
+		"/usr/local/share/stella"
+	}
 
-		pub fn bind(alloc *mut std.mem.page.Allocator) []u8 {
-			let candidates = [
-				"/usr/local/share/stella/bind",
-				"/usr/share/stella/bind"
-			];
-			for let mut i usize = 0; i < candidates.len; i += 1 {
-				let probe = build.fs.path.join(alloc, candidates[i], "llvm/core.sl");
-				if build.fs.file.exists(alloc, probe) {
-					return candidates[i];
-				}
+	pub fn bind(alloc *mut std.mem.page.Allocator) []u8 {
+		let candidates = [
+			"/usr/local/share/stella/bind",
+			"/usr/share/stella/bind"
+		];
+		for let mut i usize = 0; i < candidates.len; i += 1 {
+			let probe = build.fs.path.join(alloc, candidates[i], "llvm/core.sl");
+			if build.fs.file.exists(alloc, probe) {
+				return candidates[i];
 			}
-			"/usr/local/share/stella/bind"
 		}
+		"/usr/local/share/stella/bind"
 	}
 }
 

@@ -119,48 +119,46 @@ fn has_fn_attr(
 	false
 }
 
-mod find {
-	pub mod entry {
-		pub fn fn_item(drv *BoundsDriver, fn_d front.aosoa.FnDeclId) isize {
-		if fn_d.is_null() {
-			return -1;
-		}
-		let fb ?[*]mut isize = drv.fn_buckets;
-		if fb != null && drv.fn_bucket_cap > 0 {
-			let mask = drv.fn_bucket_cap - 1;
-			let mut slot usize = hash_fn_id(fn_d) & mask;
-			for {
-				let idx = fb[slot];
-				if idx < 0 {
-					return -1;
-				}
-				if drv.fns.data[idx cast usize].fn_d.eq(fn_d) {
-					return idx;
-				}
-				slot = (slot + 1) & mask;
-			}
-		}
-		for let mut i usize = 0; i < drv.fns.len; i += 1 {
-			if drv.fns.data[i].fn_d.eq(fn_d) {
-				return i cast isize;
-			}
-		}
-		-1
+mod find.entry {
+	pub fn fn_item(drv *BoundsDriver, fn_d front.aosoa.FnDeclId) isize {
+	if fn_d.is_null() {
+		return -1;
 	}
+	let fb ?[*]mut isize = drv.fn_buckets;
+	if fb != null && drv.fn_bucket_cap > 0 {
+		let mask = drv.fn_bucket_cap - 1;
+		let mut slot usize = hash_fn_id(fn_d) & mask;
+		for {
+			let idx = fb[slot];
+			if idx < 0 {
+				return -1;
+			}
+			if drv.fns.data[idx cast usize].fn_d.eq(fn_d) {
+				return idx;
+			}
+			slot = (slot + 1) & mask;
+		}
+	}
+	for let mut i usize = 0; i < drv.fns.len; i += 1 {
+		if drv.fns.data[i].fn_d.eq(fn_d) {
+			return i cast isize;
+		}
+	}
+	-1
+}
 
-		pub fn symbol(drv *BoundsDriver, sym *middle.symbol.Symbol) isize {
-		let a *front.aosoa.AoSoAContext = drv.sema.aosoa;
-		if a.fn_generic_params(sym.fn_decl).len == 0 {
-			return fn_item(drv, sym.fn_decl);
-		}
-		for let mut i usize = 0; i < drv.fns.len; i += 1 {
-			if drv.fns.data[i].specialization == (sym cast ?*middle.symbol.Symbol) {
-				return i cast isize;
-			}
-		}
-		-1
+	pub fn symbol(drv *BoundsDriver, sym *middle.symbol.Symbol) isize {
+	let a *front.aosoa.AoSoAContext = drv.sema.aosoa;
+	if a.fn_generic_params(sym.fn_decl).len == 0 {
+		return fn_item(drv, sym.fn_decl);
 	}
+	for let mut i usize = 0; i < drv.fns.len; i += 1 {
+		if drv.fns.data[i].specialization == (sym cast ?*middle.symbol.Symbol) {
+			return i cast isize;
+		}
 	}
+	-1
+}
 }
 
 mod add {
@@ -361,139 +359,137 @@ fn resolve_callee_entry(drv *BoundsDriver, e front.aosoa.ExprId) isize {
 	-1
 }
 
-mod scan {
-	pub mod calls {
-		pub fn expr(
-		drv *mut BoundsDriver,
-		caller_idx usize,
-		e front.aosoa.ExprId,
-		is_call_target bool
-	) {
-		if e.is_null() {
-			return;
-		}
-		let a *front.aosoa.AoSoAContext = drv.sema.aosoa;
-		let lhs = a.expr_lhs(e);
-		let rhs = a.expr_rhs(e);
-		match a.expr_kind(e) {
-			.Call => {
-				let idx = resolve_callee_entry(drv, e);
-				if idx >= 0 {
-					add.caller_edge(drv, idx cast usize, caller_idx);
-				}
-				expr(drv, caller_idx, lhs, true);
-				let args = a.expr_args(e);
-				for let mut i usize = 0; i < (args.len cast usize); i += 1 {
-					expr(drv, caller_idx, .{ raw = a.span_get(args, i) }, false);
-				}
-			}
-			.Ident => {
-				let ssym ?*opaque = a.expr_sema_sym(e);
-				if !is_call_target && ssym != null {
-					let s = ssym cast *middle.symbol.Symbol;
-					if s.kind == middle.symbol.SymKind.Fn && s.fn_decl.is_valid() {
-						let idx = find.entry.symbol(drv, s);
-						if idx >= 0 {
-							drv.fns.data[idx cast usize].is_external_entry = true;
-						}
-					}
-				}
-			}
-			.Member => {
-				let ssym ?*opaque = a.expr_sema_sym(e);
-				if !is_call_target && ssym != null {
-					let s = ssym cast *middle.symbol.Symbol;
-					if s.kind == middle.symbol.SymKind.Fn && s.fn_decl.is_valid() {
-						let idx = find.entry.symbol(drv, s);
-						if idx >= 0 {
-							drv.fns.data[idx cast usize].is_external_entry = true;
-						}
-					}
-				}
-				expr(drv, caller_idx, lhs, false);
-			}
-			.Unary => {
-				expr(drv, caller_idx, rhs, false);
-			}
-			.Cast | .Mutcast | .Deref | .AddrOf => {
-				expr(drv, caller_idx, lhs, false);
-			}
-			.Binary | .Assign => {
-				expr(drv, caller_idx, lhs, false);
-				expr(drv, caller_idx, rhs, false);
-			}
-			.If | .Block | .Match => stmt(drv, caller_idx, a.expr_block(e)),
-			.Index | .Slice => {
-				expr(drv, caller_idx, lhs, false);
-				expr(drv, caller_idx, rhs, false);
-				expr(drv, caller_idx, a.expr_index_low(e), false);
-			}
-			.StructLit | .ArrayLit | .VariantInit => {
-				let args = a.expr_args(e);
-				for let mut i usize = 0; i < (args.len cast usize); i += 1 {
-					expr(drv, caller_idx, .{ raw = a.span_get(args, i) }, false);
-				}
-			}
-			_ => {}
-		}
+mod scan.calls {
+	pub fn expr(
+	drv *mut BoundsDriver,
+	caller_idx usize,
+	e front.aosoa.ExprId,
+	is_call_target bool
+) {
+	if e.is_null() {
+		return;
 	}
+	let a *front.aosoa.AoSoAContext = drv.sema.aosoa;
+	let lhs = a.expr_lhs(e);
+	let rhs = a.expr_rhs(e);
+	match a.expr_kind(e) {
+		.Call => {
+			let idx = resolve_callee_entry(drv, e);
+			if idx >= 0 {
+				add.caller_edge(drv, idx cast usize, caller_idx);
+			}
+			expr(drv, caller_idx, lhs, true);
+			let args = a.expr_args(e);
+			for let mut i usize = 0; i < (args.len cast usize); i += 1 {
+				expr(drv, caller_idx, .{ raw = a.span_get(args, i) }, false);
+			}
+		}
+		.Ident => {
+			let ssym ?*opaque = a.expr_sema_sym(e);
+			if !is_call_target && ssym != null {
+				let s = ssym cast *middle.symbol.Symbol;
+				if s.kind == middle.symbol.SymKind.Fn && s.fn_decl.is_valid() {
+					let idx = find.entry.symbol(drv, s);
+					if idx >= 0 {
+						drv.fns.data[idx cast usize].is_external_entry = true;
+					}
+				}
+			}
+		}
+		.Member => {
+			let ssym ?*opaque = a.expr_sema_sym(e);
+			if !is_call_target && ssym != null {
+				let s = ssym cast *middle.symbol.Symbol;
+				if s.kind == middle.symbol.SymKind.Fn && s.fn_decl.is_valid() {
+					let idx = find.entry.symbol(drv, s);
+					if idx >= 0 {
+						drv.fns.data[idx cast usize].is_external_entry = true;
+					}
+				}
+			}
+			expr(drv, caller_idx, lhs, false);
+		}
+		.Unary => {
+			expr(drv, caller_idx, rhs, false);
+		}
+		.Cast | .Mutcast | .Deref | .AddrOf => {
+			expr(drv, caller_idx, lhs, false);
+		}
+		.Binary | .Assign => {
+			expr(drv, caller_idx, lhs, false);
+			expr(drv, caller_idx, rhs, false);
+		}
+		.If | .Block | .Match => stmt(drv, caller_idx, a.expr_block(e)),
+		.Index | .Slice => {
+			expr(drv, caller_idx, lhs, false);
+			expr(drv, caller_idx, rhs, false);
+			expr(drv, caller_idx, a.expr_index_low(e), false);
+		}
+		.StructLit | .ArrayLit | .VariantInit => {
+			let args = a.expr_args(e);
+			for let mut i usize = 0; i < (args.len cast usize); i += 1 {
+				expr(drv, caller_idx, .{ raw = a.span_get(args, i) }, false);
+			}
+		}
+		_ => {}
+	}
+}
 
-		pub fn stmt(drv *mut BoundsDriver, caller_idx usize, s front.aosoa.StmtId) {
-		if s.is_null() {
-			return;
-		}
-		let a *front.aosoa.AoSoAContext = drv.sema.aosoa;
-		if a.stmt_expands(s) {
-			stmt(drv, caller_idx, a.expansion(s));
-			return;
-		}
-		match a.stmt_kind(s) {
-			.Block => {
-				let body = a.stmt_body(s);
-				for let mut i usize = 0; i < (body.len cast usize); i += 1 {
-					stmt(drv, caller_idx, .{ raw = a.span_get(body, i) });
-				}
-				expr(drv, caller_idx, a.stmt_tail_expr(s), false);
-			}
-			.ExprStmt => expr(drv, caller_idx, a.stmt_expr(s), false),
-			.VarDecl | .ConstDecl => {
-				let vars = a.stmt_vars(s);
-				for let mut i usize = 0; i < (vars.len cast usize); i += 1 {
-					let v front.aosoa.VarDeclId = .{ raw = a.span_get(vars, i) };
-					expr(drv, caller_idx, a.var_init(v), false);
-				}
-			}
-			.If => {
-				expr(drv, caller_idx, a.stmt_cond(s), false);
-				stmt(drv, caller_idx, a.stmt_then_block(s));
-				stmt(drv, caller_idx, a.stmt_else_block(s));
-			}
-			.For => {
-				let fis = a.stmt_for_inits(s);
-				for let mut i usize = 0; i < (fis.len cast usize); i += 1 {
-					stmt(drv, caller_idx, .{ raw = a.span_get(fis, i) });
-				}
-				expr(drv, caller_idx, a.stmt_for_cond(s), false);
-				let fss = a.stmt_for_steps(s);
-				for let mut i usize = 0; i < (fss.len cast usize); i += 1 {
-					expr(drv, caller_idx, .{ raw = a.span_get(fss, i) }, false);
-				}
-				stmt(drv, caller_idx, a.stmt_loop_body(s));
-			}
-			.Match => {
-				expr(drv, caller_idx, a.stmt_scrutinee(s), false);
-				let arms = a.stmt_arms(s);
-				for let mut i usize = 0; i < (arms.len cast usize); i += 1 {
-					let arm front.aosoa.MatchArmId = .{ raw = a.span_get(arms, i) };
-					stmt(drv, caller_idx, a.match_arm_body(arm));
-				}
-			}
-			.Return | .Yield => expr(drv, caller_idx, a.stmt_ret_val(s), false),
-			.Defer => stmt(drv, caller_idx, a.stmt_defer_body(s)),
-			_ => {}
-		}
+	pub fn stmt(drv *mut BoundsDriver, caller_idx usize, s front.aosoa.StmtId) {
+	if s.is_null() {
+		return;
 	}
+	let a *front.aosoa.AoSoAContext = drv.sema.aosoa;
+	if a.stmt_expands(s) {
+		stmt(drv, caller_idx, a.expansion(s));
+		return;
 	}
+	match a.stmt_kind(s) {
+		.Block => {
+			let body = a.stmt_body(s);
+			for let mut i usize = 0; i < (body.len cast usize); i += 1 {
+				stmt(drv, caller_idx, .{ raw = a.span_get(body, i) });
+			}
+			expr(drv, caller_idx, a.stmt_tail_expr(s), false);
+		}
+		.ExprStmt => expr(drv, caller_idx, a.stmt_expr(s), false),
+		.VarDecl | .ConstDecl => {
+			let vars = a.stmt_vars(s);
+			for let mut i usize = 0; i < (vars.len cast usize); i += 1 {
+				let v front.aosoa.VarDeclId = .{ raw = a.span_get(vars, i) };
+				expr(drv, caller_idx, a.var_init(v), false);
+			}
+		}
+		.If => {
+			expr(drv, caller_idx, a.stmt_cond(s), false);
+			stmt(drv, caller_idx, a.stmt_then_block(s));
+			stmt(drv, caller_idx, a.stmt_else_block(s));
+		}
+		.For => {
+			let fis = a.stmt_for_inits(s);
+			for let mut i usize = 0; i < (fis.len cast usize); i += 1 {
+				stmt(drv, caller_idx, .{ raw = a.span_get(fis, i) });
+			}
+			expr(drv, caller_idx, a.stmt_for_cond(s), false);
+			let fss = a.stmt_for_steps(s);
+			for let mut i usize = 0; i < (fss.len cast usize); i += 1 {
+				expr(drv, caller_idx, .{ raw = a.span_get(fss, i) }, false);
+			}
+			stmt(drv, caller_idx, a.stmt_loop_body(s));
+		}
+		.Match => {
+			expr(drv, caller_idx, a.stmt_scrutinee(s), false);
+			let arms = a.stmt_arms(s);
+			for let mut i usize = 0; i < (arms.len cast usize); i += 1 {
+				let arm front.aosoa.MatchArmId = .{ raw = a.span_get(arms, i) };
+				stmt(drv, caller_idx, a.match_arm_body(arm));
+			}
+		}
+		.Return | .Yield => expr(drv, caller_idx, a.stmt_ret_val(s), false),
+		.Defer => stmt(drv, caller_idx, a.stmt_defer_body(s)),
+		_ => {}
+	}
+}
 }
 
 fn ensure_layout(a *mut front.aosoa.AoSoAContext, fe *mut FnEntry) {

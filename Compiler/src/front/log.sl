@@ -292,34 +292,28 @@ impl DiagState {
 	}
 }
 
-/// Helper functions for `Level` values.
-pub mod level {
-	/// Returns the lowercase string name of `lvl`.
-	pub fn name(lvl Level) []u8 {
-		match lvl {
-			.Note => "note",
-			.Error => "error",
-			.Warning => "warning",
-			.Help => "help"
-		}
+/// Returns the lowercase string name of `lvl`.
+pub fn level.name(lvl Level) []u8 {
+	match lvl {
+		.Note => "note",
+		.Error => "error",
+		.Warning => "warning",
+		.Help => "help"
 	}
 }
 
-/// Helper functions for `Phase` values.
-pub mod phase {
-	/// Returns the lowercase string name of `p`.
-	pub fn as_str(p Phase) []u8 {
-		match p {
-			.Cli => "cli",
-			.Lexer => "lexer",
-			.Parser => "parser",
-			.Resolver => "resolver",
-			.Semantic => "semantic",
-			.Codegen => "codegen",
-			.Backend => "backend",
-			.Linker => "linker",
-			.Compiler => "compiler"
-		}
+/// Returns the lowercase string name of `p`.
+pub fn phase.as_str(p Phase) []u8 {
+	match p {
+		.Cli => "cli",
+		.Lexer => "lexer",
+		.Parser => "parser",
+		.Resolver => "resolver",
+		.Semantic => "semantic",
+		.Codegen => "codegen",
+		.Backend => "backend",
+		.Linker => "linker",
+		.Compiler => "compiler"
 	}
 }
 

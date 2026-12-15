@@ -2,9 +2,7 @@ mod sys.ioctl;
 import "../types.sl";
 import "./linux.sl";
 
-mod nr {
-	pub const let IOCTL u64 = 16;
-}
+pub const let nr.IOCTL u64 = 16;
 
 /// Performs device-specific I/O control operation `request` on file descriptor `fd`.
 $[fn.abi(c), link.name]

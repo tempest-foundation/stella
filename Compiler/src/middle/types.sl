@@ -1336,26 +1336,24 @@ pub mod layout {
 	}
 }
 
-mod str_buf {
-	pub mod write {
-		pub fn str(buf *mut u8, pos *mut usize, cap usize, s []u8) {
-			let b [*]mut u8 = buf cast [*]mut u8;
-			for let mut i usize = 0; i < s.len && *pos + i < cap; i += 1 {
-				b[*pos + i] = s[i];
-			}
-			*pos += s.len;
+mod str_buf.write {
+	pub fn str(buf *mut u8, pos *mut usize, cap usize, s []u8) {
+		let b [*]mut u8 = buf cast [*]mut u8;
+		for let mut i usize = 0; i < s.len && *pos + i < cap; i += 1 {
+			b[*pos + i] = s[i];
 		}
+		*pos += s.len;
+	}
 
-		pub fn uint(buf *mut u8, pos *mut usize, cap usize, mut v usize) {
-			let mut tmp [24]u8;
-			let mut n usize = 0;
-			for n == 0 || v > 0 {
-				n += 1;
-				tmp[24 - n] = ('0' cast u8) + ((v % 10) cast u8);
-				v /= 10;
-			}
-			str(buf, pos, cap, tmp[(24 - n)..24]);
+	pub fn uint(buf *mut u8, pos *mut usize, cap usize, mut v usize) {
+		let mut tmp [24]u8;
+		let mut n usize = 0;
+		for n == 0 || v > 0 {
+			n += 1;
+			tmp[24 - n] = ('0' cast u8) + ((v % 10) cast u8);
+			v /= 10;
 		}
+		str(buf, pos, cap, tmp[(24 - n)..24]);
 	}
 }
 

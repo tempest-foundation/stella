@@ -414,115 +414,112 @@ pub mod emit_imports {
 	}
 }
 
-mod mark {
-	/// Marks public imported functions (including nested modules) as `AvailableExternally`.
-	pub mod imported_decls {
-		pub fn avail_ext(
-		cg *mut back.codegen.expressions.CodegenState,
-		decls front.aosoa.SpanU32,
-		mod_path *front.aosoa.ValList<[]u8>
-	) {
-		let a *mut front.aosoa.AoSoAContext = cg.sema.aosoa;
-		for let mut i usize = 0; i < (decls.len cast usize); i += 1 {
-			let td front.aosoa.TopDeclId = .{ raw = a.span_get(decls, i) };
-			if td.is_null() {
-				continue;
+mod mark.imported_decls {
+	pub fn avail_ext(
+	cg *mut back.codegen.expressions.CodegenState,
+	decls front.aosoa.SpanU32,
+	mod_path *front.aosoa.ValList<[]u8>
+) {
+	let a *mut front.aosoa.AoSoAContext = cg.sema.aosoa;
+	for let mut i usize = 0; i < (decls.len cast usize); i += 1 {
+		let td front.aosoa.TopDeclId = .{ raw = a.span_get(decls, i) };
+		if td.is_null() {
+			continue;
+		}
+		let tk = a.top_kind(td);
+		if tk == front.aosoa.TopKind.Mod && a.top_payload(td) != 0 {
+			let md front.aosoa.ModDeclId = .{ raw = a.top_payload(td) };
+			let mut child front.aosoa.ValList<[]u8> = front.aosoa.ValList<[]u8>.empty();
+			if true {
+				for let mut k usize = 0; k < mod_path.len; k += 1 {
+					let _ = child.push(&cg.sema.aosoa.arena, mod_path.data[k]);
+				}
 			}
-			let tk = a.top_kind(td);
-			if tk == front.aosoa.TopKind.Mod && a.top_payload(td) != 0 {
-				let md front.aosoa.ModDeclId = .{ raw = a.top_payload(td) };
-				let mut child front.aosoa.ValList<[]u8> = front.aosoa.ValList<[]u8>.empty();
-				if true {
-					for let mut k usize = 0; k < mod_path.len; k += 1 {
-						let _ = child.push(&cg.sema.aosoa.arena, mod_path.data[k]);
-					}
-				}
-				let _ = child.push(&cg.sema.aosoa.arena, a.mod_name(md));
-				imported_decls.avail_ext(cg, a.mod_body(md), &child);
-			} else if tk == front.aosoa.TopKind.Fn && a.top_payload(td) != 0 {
-				let fd front.aosoa.FnDeclId = .{ raw = a.top_payload(td) };
-				if !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.EXTERN)
-					&& !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.MACRO)
-					&& !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.CONST)
-					&& a.fn_generic_params(fd).len == 0
-					&& a.fn_body(fd).is_valid()
-					&& (a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.PUB)
-					|| a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.EXPORT)) {
-					let sym ?*middle.symbol.Symbol = cg.sema.lookup_fn_by_decl(mod_path, fd);
-					let mangled []u8 = if sym != null {
-						sym.mangled
-					} else {
-						in_mod.mangle_fn_name(a, fd, mod_path)
-					};
-					let fs ?*mut back.codegen.expressions.FnSlot =
-						back.codegen.expressions.find.function(
-						cg,
-						mangled
+			let _ = child.push(&cg.sema.aosoa.arena, a.mod_name(md));
+			imported_decls.avail_ext(cg, a.mod_body(md), &child);
+		} else if tk == front.aosoa.TopKind.Fn && a.top_payload(td) != 0 {
+			let fd front.aosoa.FnDeclId = .{ raw = a.top_payload(td) };
+			if !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.EXTERN)
+				&& !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.MACRO)
+				&& !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.CONST)
+				&& a.fn_generic_params(fd).len == 0
+				&& a.fn_body(fd).is_valid()
+				&& (a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.PUB)
+				|| a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.EXPORT)) {
+				let sym ?*middle.symbol.Symbol = cg.sema.lookup_fn_by_decl(mod_path, fd);
+				let mangled []u8 = if sym != null {
+					sym.mangled
+				} else {
+					in_mod.mangle_fn_name(a, fd, mod_path)
+				};
+				let fs ?*mut back.codegen.expressions.FnSlot =
+					back.codegen.expressions.find.function(
+					cg,
+					mangled
+				);
+				if fs != null {
+					bind.llvm.core.set.linkage(
+						&fs.fn_val,
+						bind.llvm.Linkage.AvailableExternally
 					);
-					if fs != null {
-						bind.llvm.core.set.linkage(
-							&fs.fn_val,
-							bind.llvm.Linkage.AvailableExternally
-						);
-					}
 				}
-			} else if tk == front.aosoa.TopKind.Const && a.top_payload(td) != 0 {
-				let gd front.aosoa.GlobalDeclId = .{ raw = a.top_payload(td) };
-				let gattrs = a.global_attrs(gd);
-				if a.global_flag(gd, front.aosoa.decl_flag.global.PUB)
-					&& !a.global_flag(gd, front.aosoa.decl_flag.global.EXTERN)
-					&& !a.global_flag(gd, front.aosoa.decl_flag.global.EXPORT) {
-					let mangled []u8 = middle.symbol.mangle.symbol_name(
-						a,
-						mod_path,
-						a.global_name(gd),
-						gattrs
-					);
-					let gs ?*mut back.codegen.expressions.GlobalSlot =
-						back.codegen.expressions.find.global(cg, mangled);
-					if gs != null {
-						bind.llvm.core.set.linkage(&gs.ptr, bind.llvm.Linkage.AvailableExternally);
-					}
+			}
+		} else if tk == front.aosoa.TopKind.Const && a.top_payload(td) != 0 {
+			let gd front.aosoa.GlobalDeclId = .{ raw = a.top_payload(td) };
+			let gattrs = a.global_attrs(gd);
+			if a.global_flag(gd, front.aosoa.decl_flag.global.PUB)
+				&& !a.global_flag(gd, front.aosoa.decl_flag.global.EXTERN)
+				&& !a.global_flag(gd, front.aosoa.decl_flag.global.EXPORT) {
+				let mangled []u8 = middle.symbol.mangle.symbol_name(
+					a,
+					mod_path,
+					a.global_name(gd),
+					gattrs
+				);
+				let gs ?*mut back.codegen.expressions.GlobalSlot =
+					back.codegen.expressions.find.global(cg, mangled);
+				if gs != null {
+					bind.llvm.core.set.linkage(&gs.ptr, bind.llvm.Linkage.AvailableExternally);
 				}
-			} else if tk == front.aosoa.TopKind.Impl && a.top_payload(td) != 0 {
-				let imp front.aosoa.ImplDeclId = .{ raw = a.top_payload(td) };
-				if a.impl_generic_params(imp).len == 0 {
-					let methods = a.impl_methods(imp);
-					for let mut mi usize = 0; mi < (methods.len cast usize); mi += 1 {
-						let md front.aosoa.FnDeclId = .{ raw = a.span_get(methods, mi) };
-						if md.is_null()
-							|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.EXTERN)
-							|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.MACRO)
-							|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.CONST)
-							|| a.fn_generic_params(md).len > 0
-							|| a.fn_body(md).is_null() {
-							continue;
-						}
-						let is_pub_method bool =
-							a.fn_flag(md, front.aosoa.decl_flag.fn_decl.PUB)
-							|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.EXPORT);
-						for let mut ei usize = 0; ei < cg.sema.impl_methods.len; ei += 1 {
-							let entry middle.sema.validation.ImplMethodEntry =
-								cg.sema.impl_methods.data[ei];
-							if entry.fn_decl.eq(md) && entry.target_ty.generic_args.len == 0 {
-								let fs ?*mut back.codegen.expressions.FnSlot =
-									back.codegen.expressions.find.function(cg, entry.sym.mangled);
-								if fs != null {
-									if is_pub_method {
-										bind.llvm.core.set.linkage(
-											&fs.fn_val,
-											bind.llvm.Linkage.AvailableExternally
-										);
-									} else {
-										bind.llvm.core.set.visibility(
-											&fs.fn_val,
-											bind.llvm.Visibility.Default
-										);
-										bind.llvm.core.set.linkage(
-											&fs.fn_val,
-											bind.llvm.Linkage.Internal
-										);
-									}
+			}
+		} else if tk == front.aosoa.TopKind.Impl && a.top_payload(td) != 0 {
+			let imp front.aosoa.ImplDeclId = .{ raw = a.top_payload(td) };
+			if a.impl_generic_params(imp).len == 0 {
+				let methods = a.impl_methods(imp);
+				for let mut mi usize = 0; mi < (methods.len cast usize); mi += 1 {
+					let md front.aosoa.FnDeclId = .{ raw = a.span_get(methods, mi) };
+					if md.is_null()
+						|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.EXTERN)
+						|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.MACRO)
+						|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.CONST)
+						|| a.fn_generic_params(md).len > 0
+						|| a.fn_body(md).is_null() {
+						continue;
+					}
+					let is_pub_method bool =
+						a.fn_flag(md, front.aosoa.decl_flag.fn_decl.PUB)
+						|| a.fn_flag(md, front.aosoa.decl_flag.fn_decl.EXPORT);
+					for let mut ei usize = 0; ei < cg.sema.impl_methods.len; ei += 1 {
+						let entry middle.sema.validation.ImplMethodEntry =
+							cg.sema.impl_methods.data[ei];
+						if entry.fn_decl.eq(md) && entry.target_ty.generic_args.len == 0 {
+							let fs ?*mut back.codegen.expressions.FnSlot =
+								back.codegen.expressions.find.function(cg, entry.sym.mangled);
+							if fs != null {
+								if is_pub_method {
+									bind.llvm.core.set.linkage(
+										&fs.fn_val,
+										bind.llvm.Linkage.AvailableExternally
+									);
+								} else {
+									bind.llvm.core.set.visibility(
+										&fs.fn_val,
+										bind.llvm.Visibility.Default
+									);
+									bind.llvm.core.set.linkage(
+										&fs.fn_val,
+										bind.llvm.Linkage.Internal
+									);
 								}
 							}
 						}
@@ -531,70 +528,70 @@ mod mark {
 			}
 		}
 	}
+}
 
-	/// Executes `imported_decls_internal`.
-		pub fn internal(
-		cg *mut back.codegen.expressions.CodegenState,
-		decls front.aosoa.SpanU32,
-		mod_path *front.aosoa.ValList<[]u8>
-	) {
-		let a *mut front.aosoa.AoSoAContext = cg.sema.aosoa;
-		for let mut i usize = 0; i < (decls.len cast usize); i += 1 {
-			let td front.aosoa.TopDeclId = .{ raw = a.span_get(decls, i) };
-			if td.is_null() {
-				continue;
+/// Executes `imported_decls_internal`.
+	pub fn internal(
+	cg *mut back.codegen.expressions.CodegenState,
+	decls front.aosoa.SpanU32,
+	mod_path *front.aosoa.ValList<[]u8>
+) {
+	let a *mut front.aosoa.AoSoAContext = cg.sema.aosoa;
+	for let mut i usize = 0; i < (decls.len cast usize); i += 1 {
+		let td front.aosoa.TopDeclId = .{ raw = a.span_get(decls, i) };
+		if td.is_null() {
+			continue;
+		}
+		let tk = a.top_kind(td);
+		if tk == front.aosoa.TopKind.Mod && a.top_payload(td) != 0 {
+			let md front.aosoa.ModDeclId = .{ raw = a.top_payload(td) };
+			let mut child front.aosoa.ValList<[]u8> = front.aosoa.ValList<[]u8>.empty();
+			if true {
+				for let mut k usize = 0; k < mod_path.len; k += 1 {
+					let _ = child.push(&cg.sema.aosoa.arena, mod_path.data[k]);
+				}
 			}
-			let tk = a.top_kind(td);
-			if tk == front.aosoa.TopKind.Mod && a.top_payload(td) != 0 {
-				let md front.aosoa.ModDeclId = .{ raw = a.top_payload(td) };
-				let mut child front.aosoa.ValList<[]u8> = front.aosoa.ValList<[]u8>.empty();
-				if true {
-					for let mut k usize = 0; k < mod_path.len; k += 1 {
-						let _ = child.push(&cg.sema.aosoa.arena, mod_path.data[k]);
-					}
+			let _ = child.push(&cg.sema.aosoa.arena, a.mod_name(md));
+			imported_decls.internal(cg, a.mod_body(md), &child);
+		} else if tk == front.aosoa.TopKind.Fn && a.top_payload(td) != 0 {
+			let fd front.aosoa.FnDeclId = .{ raw = a.top_payload(td) };
+			if !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.EXTERN)
+				&& !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.MACRO)
+				&& !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.CONST)
+				&& a.fn_generic_params(fd).len == 0
+				&& a.fn_body(fd).is_valid()
+				&& !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.EXPORT) {
+				let sym ?*middle.symbol.Symbol = cg.sema.lookup_fn_by_decl(mod_path, fd);
+				let mangled []u8 = if sym != null {
+					sym.mangled
+				} else {
+					in_mod.mangle_fn_name(a, fd, mod_path)
+				};
+				let fs ?*mut back.codegen.expressions.FnSlot =
+					back.codegen.expressions.find.function(
+					cg,
+					mangled
+				);
+				if fs != null {
+					bind.llvm.core.set.linkage(&fs.fn_val, bind.llvm.Linkage.Internal);
 				}
-				let _ = child.push(&cg.sema.aosoa.arena, a.mod_name(md));
-				imported_decls.internal(cg, a.mod_body(md), &child);
-			} else if tk == front.aosoa.TopKind.Fn && a.top_payload(td) != 0 {
-				let fd front.aosoa.FnDeclId = .{ raw = a.top_payload(td) };
-				if !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.EXTERN)
-					&& !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.MACRO)
-					&& !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.CONST)
-					&& a.fn_generic_params(fd).len == 0
-					&& a.fn_body(fd).is_valid()
-					&& !a.fn_flag(fd, front.aosoa.decl_flag.fn_decl.EXPORT) {
-					let sym ?*middle.symbol.Symbol = cg.sema.lookup_fn_by_decl(mod_path, fd);
-					let mangled []u8 = if sym != null {
-						sym.mangled
-					} else {
-						in_mod.mangle_fn_name(a, fd, mod_path)
-					};
-					let fs ?*mut back.codegen.expressions.FnSlot =
-						back.codegen.expressions.find.function(
-						cg,
-						mangled
-					);
-					if fs != null {
-						bind.llvm.core.set.linkage(&fs.fn_val, bind.llvm.Linkage.Internal);
-					}
-				}
-			} else if (tk == front.aosoa.TopKind.Var || tk == front.aosoa.TopKind.Const)
-				&& a.top_payload(td) != 0 {
-				let gd front.aosoa.GlobalDeclId = .{ raw = a.top_payload(td) };
-				let gattrs = a.global_attrs(gd);
-				if !a.global_flag(gd, front.aosoa.decl_flag.global.EXTERN)
-					&& !a.global_flag(gd, front.aosoa.decl_flag.global.EXPORT) {
-					let mangled []u8 = middle.symbol.mangle.symbol_name(
-						a,
-						mod_path,
-						a.global_name(gd),
-						gattrs
-					);
-					let gs ?*mut back.codegen.expressions.GlobalSlot =
-						back.codegen.expressions.find.global(cg, mangled);
-					if gs != null {
-						bind.llvm.core.set.linkage(&gs.ptr, bind.llvm.Linkage.Internal);
-					}
+			}
+		} else if (tk == front.aosoa.TopKind.Var || tk == front.aosoa.TopKind.Const)
+			&& a.top_payload(td) != 0 {
+			let gd front.aosoa.GlobalDeclId = .{ raw = a.top_payload(td) };
+			let gattrs = a.global_attrs(gd);
+			if !a.global_flag(gd, front.aosoa.decl_flag.global.EXTERN)
+				&& !a.global_flag(gd, front.aosoa.decl_flag.global.EXPORT) {
+				let mangled []u8 = middle.symbol.mangle.symbol_name(
+					a,
+					mod_path,
+					a.global_name(gd),
+					gattrs
+				);
+				let gs ?*mut back.codegen.expressions.GlobalSlot =
+					back.codegen.expressions.find.global(cg, mangled);
+				if gs != null {
+					bind.llvm.core.set.linkage(&gs.ptr, bind.llvm.Linkage.Internal);
 				}
 			}
 		}

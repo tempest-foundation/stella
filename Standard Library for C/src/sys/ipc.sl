@@ -3,9 +3,7 @@ import "../errno.sl";
 import "../types.sl";
 import "./linux.sl";
 
-mod nr {
-	pub const let STAT u64 = 4;
-}
+pub const let nr.STAT u64 = 4;
 
 const let EFAULT types.int = 14;
 

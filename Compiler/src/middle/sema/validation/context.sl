@@ -1641,41 +1641,38 @@ pub fn type_mismatch_message(
 }
 
 /// Buffer formatting helpers.
-pub mod put {
-	/// Executes `str_buf`.
-	pub mod buf {
-		pub fn str(buf *mut u8, pos *mut usize, cap usize, s []u8) {
-		let b [*]mut u8 = buf cast [*]mut u8;
-		for let mut i usize = 0; i < s.len && *pos < cap; i += 1 {
-			b[*pos] = s.ptr[i];
-			*pos += 1;
-		}
+pub mod put.buf {
+	pub fn str(buf *mut u8, pos *mut usize, cap usize, s []u8) {
+	let b [*]mut u8 = buf cast [*]mut u8;
+	for let mut i usize = 0; i < s.len && *pos < cap; i += 1 {
+		b[*pos] = s.ptr[i];
+		*pos += 1;
 	}
+}
 
-	/// Executes `u64_buf`.
-		pub fn u64(buf *mut u8, pos *mut usize, cap usize, mut v u64) {
-		let b [*]mut u8 = buf cast [*]mut u8;
-		if v == 0 {
-			if *pos < cap {
-				b[*pos] = '0' cast u8;
-				*pos += 1;
-			}
-			return;
-		}
-		let mut tmp [24]u8;
-		let mut n usize = 0;
-		for v > 0 {
-			tmp[n] = ('0' cast u8) + ((v % 10) cast u8);
-			n += 1;
-			v /= 10;
-		}
-		for n > 0 && *pos < cap {
-			n -= 1;
-			b[*pos] = tmp[n];
+/// Executes `u64_buf`.
+	pub fn u64(buf *mut u8, pos *mut usize, cap usize, mut v u64) {
+	let b [*]mut u8 = buf cast [*]mut u8;
+	if v == 0 {
+		if *pos < cap {
+			b[*pos] = '0' cast u8;
 			*pos += 1;
 		}
+		return;
 	}
+	let mut tmp [24]u8;
+	let mut n usize = 0;
+	for v > 0 {
+		tmp[n] = ('0' cast u8) + ((v % 10) cast u8);
+		n += 1;
+		v /= 10;
 	}
+	for n > 0 && *pos < cap {
+		n -= 1;
+		b[*pos] = tmp[n];
+		*pos += 1;
+	}
+}
 }
 
 /// Executes `check_layout_attr`.

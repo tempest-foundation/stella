@@ -269,11 +269,8 @@ pub mod info {
 			pub const let WEAK u8 = 2;
 		}
 
-		/// Special section index constants (`SHN_*`).
-		pub mod shn {
-			/// Undefined section index (`SHN_UNDEF`).
-			pub const let UNDEF u16 = 0;
-		}
+		/// Undefined section index (`SHN_UNDEF`).
+		pub const let shn.UNDEF u16 = 0;
 
 		/// Extracts the symbol binding from `st_info`.
 		pub fn bind(info u8) u8 {

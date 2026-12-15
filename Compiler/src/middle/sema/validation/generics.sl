@@ -127,206 +127,204 @@ fn is_concrete_inferred(t ?*mut middle.types.StType) bool {
 }
 
 /// Generic parameter inference helpers.
-pub mod infer {
-	pub mod param {
-	/// Infers a `GenericParamKind.Const` parameter `gname` from `pat` against `actual`.
-		pub fn const_arg(
-		a *front.aosoa.AoSoAContext,
-		gname []u8,
-		pat front.aosoa.TypeRefId,
-		actual ?*mut middle.types.StType,
-		out_val *mut u64
-	) bool {
-		if pat.is_null() || actual == null {
+pub mod infer.param {
+/// Infers a `GenericParamKind.Const` parameter `gname` from `pat` against `actual`.
+	pub fn const_arg(
+	a *front.aosoa.AoSoAContext,
+	gname []u8,
+	pat front.aosoa.TypeRefId,
+	actual ?*mut middle.types.StType,
+	out_val *mut u64
+) bool {
+	if pat.is_null() || actual == null {
+		return false;
+	}
+	let u *mut middle.types.StType = middle.types.underlying(actual);
+	match a.typeref_kind(pat) {
+		.Array => {
+			if u.kind == middle.types.TypeKind.Array {
+				let len_e = a.typeref_array_len_expr(pat);
+				if len_e.is_valid() && a.expr_kind(len_e) == front.aosoa.ExprKind.Ident {
+					let lp = a.expr_path(len_e);
+					if lp.len == 1 && std.str.eq(a.str(.{ raw = a.span_get(lp, 0) }), gname) {
+						*out_val = u.array_len cast u64;
+						return true;
+					}
+				}
+				return const_arg(a, gname, a.typeref_base(pat), u.base_type(), out_val);
+			}
 			return false;
 		}
-		let u *mut middle.types.StType = middle.types.underlying(actual);
-		match a.typeref_kind(pat) {
-			.Array => {
-				if u.kind == middle.types.TypeKind.Array {
-					let len_e = a.typeref_array_len_expr(pat);
-					if len_e.is_valid() && a.expr_kind(len_e) == front.aosoa.ExprKind.Ident {
-						let lp = a.expr_path(len_e);
-						if lp.len == 1 && std.str.eq(a.str(.{ raw = a.span_get(lp, 0) }), gname) {
-							*out_val = u.array_len cast u64;
-							return true;
-						}
-					}
-					return const_arg(a, gname, a.typeref_base(pat), u.base_type(), out_val);
-				}
-				return false;
+		.Pointer => {
+			if u.kind == middle.types.TypeKind.Pointer {
+				return const_arg(a, gname, a.typeref_base(pat), u.base_type(), out_val);
 			}
-			.Pointer => {
-				if u.kind == middle.types.TypeKind.Pointer {
-					return const_arg(a, gname, a.typeref_base(pat), u.base_type(), out_val);
-				}
-				return false;
-			}
-			.Slice => {
-				if u.kind == middle.types.TypeKind.Slice {
-					return const_arg(a, gname, a.typeref_base(pat), u.base_type(), out_val);
-				}
-				if u.kind == middle.types.TypeKind.Pointer {
-					let ub *mut middle.types.StType = middle.types.underlying(u.base_type());
-					if ub.kind == middle.types.TypeKind.Array {
-						return const_arg(
-						a, gname, a.typeref_base(pat), ub.base_type(), out_val
-					);
-					}
-				}
-				return false;
-			}
-			.Function => {
-				if u.kind == middle.types.TypeKind.Function {
-					let fp = a.typeref_fn_params(pat);
-					let cnt usize = if (fp.len cast usize) < u.fn_params.len {
-						(fp.len cast usize)
-					} else {
-						u.fn_params.len
-					};
-					for let mut i usize = 0; i < cnt; i += 1 {
-						if const_arg(
-							a,
-							gname,
-							.{ raw = a.span_get(fp, i) },
-							u.fn_params.data[i],
-							out_val
-						) {
-							return true;
-						}
-					}
-					return const_arg(a, gname, a.typeref_fn_ret(pat), u.return_type(), out_val);
-				}
-				return false;
-			}
-			.Named => {
-				let gargs = a.typeref_generic_args(pat);
-				if gargs.len > 0 && u.generic_args.len > 0 {
-					let cnt usize = if (gargs.len cast usize) < u.generic_args.len {
-						(gargs.len cast usize)
-					} else {
-						u.generic_args.len
-					};
-					for let mut i usize = 0; i < cnt; i += 1 {
-						let ga front.aosoa.GenericArgId = .{ raw = a.span_get(gargs, i) };
-						if const_arg(a, gname, a.garg_ty(ga), u.generic_args.data[i], out_val) {
-							return true;
-						}
-					}
-				}
-				return false;
-			}
-			_ => return false
+			return false;
 		}
-	}
-
-	/// Executes `type_param` (infer type param).
-		pub fn ty(
-		a *front.aosoa.AoSoAContext,
-		gname []u8,
-		pat front.aosoa.TypeRefId,
-		actual ?*mut middle.types.StType
-	) ?*mut middle.types.StType {
-		if pat.is_null() || actual == null {
-			return null;
+		.Slice => {
+			if u.kind == middle.types.TypeKind.Slice {
+				return const_arg(a, gname, a.typeref_base(pat), u.base_type(), out_val);
+			}
+			if u.kind == middle.types.TypeKind.Pointer {
+				let ub *mut middle.types.StType = middle.types.underlying(u.base_type());
+				if ub.kind == middle.types.TypeKind.Array {
+					return const_arg(
+					a, gname, a.typeref_base(pat), ub.base_type(), out_val
+				);
+				}
+			}
+			return false;
 		}
-		let u *mut middle.types.StType = middle.types.underlying(actual);
-		match a.typeref_kind(pat) {
-			.Named => {
-				let ppath = a.typeref_path(pat);
-				let pname []u8 = if ppath.len == 1 {
-					a.str(.{ raw = a.span_get(ppath, 0) })
+		.Function => {
+			if u.kind == middle.types.TypeKind.Function {
+				let fp = a.typeref_fn_params(pat);
+				let cnt usize = if (fp.len cast usize) < u.fn_params.len {
+					(fp.len cast usize)
 				} else {
-					a.typeref_name(pat)
+					u.fn_params.len
 				};
-				if std.str.eq(pname, gname) {
-					return actual;
-				}
-				let gargs = a.typeref_generic_args(pat);
-				if gargs.len > 0 && u.generic_args.len > 0 {
-					let cnt usize = if (gargs.len cast usize) < u.generic_args.len {
-						(gargs.len cast usize)
-					} else {
-						u.generic_args.len
-					};
-					for let mut i usize = 0; i < cnt; i += 1 {
-						let ga front.aosoa.GenericArgId = .{ raw = a.span_get(gargs, i) };
-						let r ?*mut middle.types.StType = ty(
-							a,
-							gname,
-							a.garg_ty(ga),
-							u.generic_args.data[i]
-						);
-						if r != null {
-							return r;
-						}
-					}
-				}
-				return null;
-			}
-			.Pointer => {
-				if u.kind == middle.types.TypeKind.Pointer {
-					return ty(a, gname, a.typeref_base(pat), u.base_type());
-				}
-				return null;
-			}
-			.Array => {
-				if u.kind == middle.types.TypeKind.Array {
-					return ty(a, gname, a.typeref_base(pat), u.base_type());
-				}
-				return null;
-			}
-			.Slice => {
-				if u.kind == middle.types.TypeKind.Slice {
-					return ty(a, gname, a.typeref_base(pat), u.base_type());
-				}
-				if u.kind == middle.types.TypeKind.Pointer {
-					let ub *mut middle.types.StType = middle.types.underlying(u.base_type());
-					if ub.kind == middle.types.TypeKind.Array {
-						return ty(a, gname, a.typeref_base(pat), ub.base_type());
-					}
-				}
-				return null;
-			}
-			.Function => {
-				if u.kind == middle.types.TypeKind.Function {
-					let fp = a.typeref_fn_params(pat);
-					let cnt usize = if (fp.len cast usize) < u.fn_params.len {
-						(fp.len cast usize)
-					} else {
-						u.fn_params.len
-					};
-					let mut best ?*mut middle.types.StType = null;
-					for let mut i usize = 0; i < cnt; i += 1 {
-						let r ?*mut middle.types.StType = ty(
-							a,
-							gname,
-							.{ raw = a.span_get(fp, i) },
-							u.fn_params.data[i]
-						);
-						if r != null && (best == null
-							|| (!is_concrete_inferred(best) && is_concrete_inferred(r))) {
-							best = r;
-						}
-					}
-					let rr ?*mut middle.types.StType = ty(
+				for let mut i usize = 0; i < cnt; i += 1 {
+					if const_arg(
 						a,
 						gname,
-						a.typeref_fn_ret(pat),
-						u.return_type()
-					);
-					if rr != null && (best == null
-						|| (!is_concrete_inferred(best) && is_concrete_inferred(rr))) {
-						best = rr;
+						.{ raw = a.span_get(fp, i) },
+						u.fn_params.data[i],
+						out_val
+					) {
+						return true;
 					}
-					return best;
 				}
-				return null;
+				return const_arg(a, gname, a.typeref_fn_ret(pat), u.return_type(), out_val);
 			}
-			_ => return null
+			return false;
 		}
+		.Named => {
+			let gargs = a.typeref_generic_args(pat);
+			if gargs.len > 0 && u.generic_args.len > 0 {
+				let cnt usize = if (gargs.len cast usize) < u.generic_args.len {
+					(gargs.len cast usize)
+				} else {
+					u.generic_args.len
+				};
+				for let mut i usize = 0; i < cnt; i += 1 {
+					let ga front.aosoa.GenericArgId = .{ raw = a.span_get(gargs, i) };
+					if const_arg(a, gname, a.garg_ty(ga), u.generic_args.data[i], out_val) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+		_ => return false
 	}
+}
+
+/// Executes `type_param` (infer type param).
+	pub fn ty(
+	a *front.aosoa.AoSoAContext,
+	gname []u8,
+	pat front.aosoa.TypeRefId,
+	actual ?*mut middle.types.StType
+) ?*mut middle.types.StType {
+	if pat.is_null() || actual == null {
+		return null;
 	}
+	let u *mut middle.types.StType = middle.types.underlying(actual);
+	match a.typeref_kind(pat) {
+		.Named => {
+			let ppath = a.typeref_path(pat);
+			let pname []u8 = if ppath.len == 1 {
+				a.str(.{ raw = a.span_get(ppath, 0) })
+			} else {
+				a.typeref_name(pat)
+			};
+			if std.str.eq(pname, gname) {
+				return actual;
+			}
+			let gargs = a.typeref_generic_args(pat);
+			if gargs.len > 0 && u.generic_args.len > 0 {
+				let cnt usize = if (gargs.len cast usize) < u.generic_args.len {
+					(gargs.len cast usize)
+				} else {
+					u.generic_args.len
+				};
+				for let mut i usize = 0; i < cnt; i += 1 {
+					let ga front.aosoa.GenericArgId = .{ raw = a.span_get(gargs, i) };
+					let r ?*mut middle.types.StType = ty(
+						a,
+						gname,
+						a.garg_ty(ga),
+						u.generic_args.data[i]
+					);
+					if r != null {
+						return r;
+					}
+				}
+			}
+			return null;
+		}
+		.Pointer => {
+			if u.kind == middle.types.TypeKind.Pointer {
+				return ty(a, gname, a.typeref_base(pat), u.base_type());
+			}
+			return null;
+		}
+		.Array => {
+			if u.kind == middle.types.TypeKind.Array {
+				return ty(a, gname, a.typeref_base(pat), u.base_type());
+			}
+			return null;
+		}
+		.Slice => {
+			if u.kind == middle.types.TypeKind.Slice {
+				return ty(a, gname, a.typeref_base(pat), u.base_type());
+			}
+			if u.kind == middle.types.TypeKind.Pointer {
+				let ub *mut middle.types.StType = middle.types.underlying(u.base_type());
+				if ub.kind == middle.types.TypeKind.Array {
+					return ty(a, gname, a.typeref_base(pat), ub.base_type());
+				}
+			}
+			return null;
+		}
+		.Function => {
+			if u.kind == middle.types.TypeKind.Function {
+				let fp = a.typeref_fn_params(pat);
+				let cnt usize = if (fp.len cast usize) < u.fn_params.len {
+					(fp.len cast usize)
+				} else {
+					u.fn_params.len
+				};
+				let mut best ?*mut middle.types.StType = null;
+				for let mut i usize = 0; i < cnt; i += 1 {
+					let r ?*mut middle.types.StType = ty(
+						a,
+						gname,
+						.{ raw = a.span_get(fp, i) },
+						u.fn_params.data[i]
+					);
+					if r != null && (best == null
+						|| (!is_concrete_inferred(best) && is_concrete_inferred(r))) {
+						best = r;
+					}
+				}
+				let rr ?*mut middle.types.StType = ty(
+					a,
+					gname,
+					a.typeref_fn_ret(pat),
+					u.return_type()
+				);
+				if rr != null && (best == null
+					|| (!is_concrete_inferred(best) && is_concrete_inferred(rr))) {
+					best = rr;
+				}
+				return best;
+			}
+			return null;
+		}
+		_ => return null
+	}
+}
 }
 
 impl SemaContext {

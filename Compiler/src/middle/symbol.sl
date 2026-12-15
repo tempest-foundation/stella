@@ -390,56 +390,53 @@ fn mangle_type_into(
 }
 
 /// Mangels a function symbol with its parameter signature (`st$mod.fn(t1,t2)`).
-pub mod mangle {
-	/// Mangels a function symbol with its parameter signature (`st$mod.fn(t1,t2)`).
-	pub fn fn_with_sig(
-		ctx ?*mut front.aosoa.AoSoAContext,
-		mod_path ?*front.aosoa.ValList<[]u8>,
-		name []u8,
-		fn_ty ?*mut middle.types.StType,
-		attrs front.aosoa.SpanU32
-	) []u8 {
-		if ctx != null && attrs.len > 0 {
-			for let mut i usize = 0; i < (attrs.len cast usize); i += 1 {
-				let a front.aosoa.AttrId = .{ raw = ctx.span_get(attrs, i) };
-				if !ctx.attr_negated(a) && std.str.eq(ctx.attr_name(a), "link.name") {
-					return middle.symbol.mangle.symbol_name(ctx, mod_path, name, attrs);
-				}
+pub fn mangle.fn_with_sig(
+	ctx ?*mut front.aosoa.AoSoAContext,
+	mod_path ?*front.aosoa.ValList<[]u8>,
+	name []u8,
+	fn_ty ?*mut middle.types.StType,
+	attrs front.aosoa.SpanU32
+) []u8 {
+	if ctx != null && attrs.len > 0 {
+		for let mut i usize = 0; i < (attrs.len cast usize); i += 1 {
+			let a front.aosoa.AttrId = .{ raw = ctx.span_get(attrs, i) };
+			if !ctx.attr_negated(a) && std.str.eq(ctx.attr_name(a), "link.name") {
+				return middle.symbol.mangle.symbol_name(ctx, mod_path, name, attrs);
 			}
 		}
-		let base []u8 = middle.symbol.mangle.symbol_name(ctx, mod_path, name, attrs);
-		if ctx == null {
-			return base;
-		}
-		let empty = front.aosoa.ValList<u8>.empty();
-		let mut buf [*]mut u8 = empty.data;
-		let mut len usize = 0;
-		let mut cap usize = 0;
-		mbuf.push(&ctx.arena, &buf, &len, &cap, base);
-		mbuf.push(&ctx.arena, &buf, &len, &cap, "(");
-		if fn_ty != null {
-			let fu *mut middle.types.StType = middle.types.underlying(fn_ty);
-			if fu.kind == middle.types.TypeKind.Function {
-				for let mut i usize = 0; i < fu.fn_params.len; i += 1 {
-					if i > 0 {
-						mbuf.push(&ctx.arena, &buf, &len, &cap, ",");
-					}
-					mangle_type_into(&ctx.arena, &buf, &len, &cap, fu.fn_params.data[i]);
-				}
-				if fu.fn_variadic {
-					if fu.fn_params.len > 0 {
-						mbuf.push(&ctx.arena, &buf, &len, &cap, ",");
-					}
-					mbuf.push(&ctx.arena, &buf, &len, &cap, "...");
-				}
-			}
-		}
-		mbuf.push(&ctx.arena, &buf, &len, &cap, ")");
-		if len > 0 {
-			return buf[0..len];
-		}
-		base
 	}
+	let base []u8 = middle.symbol.mangle.symbol_name(ctx, mod_path, name, attrs);
+	if ctx == null {
+		return base;
+	}
+	let empty = front.aosoa.ValList<u8>.empty();
+	let mut buf [*]mut u8 = empty.data;
+	let mut len usize = 0;
+	let mut cap usize = 0;
+	mbuf.push(&ctx.arena, &buf, &len, &cap, base);
+	mbuf.push(&ctx.arena, &buf, &len, &cap, "(");
+	if fn_ty != null {
+		let fu *mut middle.types.StType = middle.types.underlying(fn_ty);
+		if fu.kind == middle.types.TypeKind.Function {
+			for let mut i usize = 0; i < fu.fn_params.len; i += 1 {
+				if i > 0 {
+					mbuf.push(&ctx.arena, &buf, &len, &cap, ",");
+				}
+				mangle_type_into(&ctx.arena, &buf, &len, &cap, fu.fn_params.data[i]);
+			}
+			if fu.fn_variadic {
+				if fu.fn_params.len > 0 {
+					mbuf.push(&ctx.arena, &buf, &len, &cap, ",");
+				}
+				mbuf.push(&ctx.arena, &buf, &len, &cap, "...");
+			}
+		}
+	}
+	mbuf.push(&ctx.arena, &buf, &len, &cap, ")");
+	if len > 0 {
+		return buf[0..len];
+	}
+	base
 }
 
 impl Symbol {

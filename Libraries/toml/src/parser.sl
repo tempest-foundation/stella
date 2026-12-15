@@ -26,36 +26,34 @@ impl KeyPath {
 	}
 }
 
-/// Key-path construction helpers.
-pub mod kp {
-	pub fn push<A Allocator>(
-		path *mut KeyPath,
-		arena *mut std.mem.arena.Allocator<A>,
-		part []u8
-	) bool {
-		if path.len == path.cap {
-			let new_cap usize = if path.cap == 0 { 4 } else { path.cap * 2 };
-			let np = match arena.alloc(new_cap * @of.size([]u8), @of.align([]u8)) {
-				.Ok(raw) => raw cast [*]mut []u8,
-				.Err(_) => return false
-			};
-			let op ?[*]mut []u8 = path.parts;
-			if op != null && path.len > 0 {
-				for let mut i usize = 0; i < path.len; i += 1 {
-					np[i] = op[i];
-				}
+/// Appends `part` to `path`, growing the backing array in `arena` if needed.
+pub fn kp.push<A Allocator>(
+	path *mut KeyPath,
+	arena *mut std.mem.arena.Allocator<A>,
+	part []u8
+) bool {
+	if path.len == path.cap {
+		let new_cap usize = if path.cap == 0 { 4 } else { path.cap * 2 };
+		let np = match arena.alloc(new_cap * @of.size([]u8), @of.align([]u8)) {
+			.Ok(raw) => raw cast [*]mut []u8,
+			.Err(_) => return false
+		};
+		let op ?[*]mut []u8 = path.parts;
+		if op != null && path.len > 0 {
+			for let mut i usize = 0; i < path.len; i += 1 {
+				np[i] = op[i];
 			}
-			path.parts = np;
-			path.cap = new_cap;
 		}
-		let p ?[*]mut []u8 = path.parts;
-		if p == null {
-			return false;
-		}
-		p[path.len] = part;
-		path.len += 1;
-		true
+		path.parts = np;
+		path.cap = new_cap;
 	}
+	let p ?[*]mut []u8 = path.parts;
+	if p == null {
+		return false;
+	}
+	p[path.len] = part;
+	path.len += 1;
+	true
 }
 
 /// Recursive-descent parser for TOML 1.0 documents.

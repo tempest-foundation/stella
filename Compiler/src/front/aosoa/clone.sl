@@ -4,17 +4,14 @@ import "front/token.sl";
 
 /// AST node cloning helpers.
 pub mod clone {
-	/// Generic argument cloning.
-	pub mod generic {
-		/// Deep-clones a `GenericArgId` inside `ctx`.
-		pub fn arg(ctx *mut AoSoAContext, id GenericArgId) GenericArgId {
-			if id.is_null() {
-				return null_id.generic.ARG;
-			}
-			let ty = typeref(ctx, ctx.garg_ty(id));
-			let val = expr(ctx, ctx.garg_value(id));
-			ctx.alloc_generic_arg(ctx.garg_kind(id), ty, val, ctx.garg_loc(id))
+	/// Deep-clones a `GenericArgId` inside `ctx`.
+	pub fn generic.arg(ctx *mut AoSoAContext, id GenericArgId) GenericArgId {
+		if id.is_null() {
+			return null_id.generic.ARG;
 		}
+		let ty = typeref(ctx, ctx.garg_ty(id));
+		let val = expr(ctx, ctx.garg_value(id));
+		ctx.alloc_generic_arg(ctx.garg_kind(id), ty, val, ctx.garg_loc(id))
 	}
 
 	/// Span cloning helpers.
