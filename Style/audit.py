@@ -100,6 +100,12 @@ mod_open_re = re.compile(
     r"^(\t*)(?:pub\s+)?mod\s+((?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Za-z_][A-Za-z0-9_]*)\s*\{"
 )
 impl_open_re = re.compile(r"^(\t*)(?:impl|trait)\b.*\{")
+top_item_re = re.compile(
+    r"^(?:pub\s+)?(?:export\s+|extern\s+)?(?:const\s+)?(?:fn|macro|struct|enum|union|trait|mod|let|impl|import)\b"
+)
+collapsible_item_re = re.compile(
+    r"^(?:(pub)\s+)?(?:(?:export|extern|const)\s+)*(mod|fn|macro|struct|enum|union|trait|let)\s+((?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Za-z_][A-Za-z0-9_]*)"
+)
 fn_decl_re = re.compile(
     r"^(?:\t*)(?:pub\s+)?(?:export\s+)?fn\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)*([A-Za-z_][A-Za-z0-9_]*)\s*\("
 )
@@ -405,6 +411,33 @@ for p in SL_FILES:
                                 const_by_scope[(cur_scope, prefix)].append((idx, name))
                             elif prefix not in VERB_PREFIXES:
                                 by_scope[(cur_scope, prefix)].append((idx, name))
+
+        # Rule 26: nested mod shortcut (single-child nested mod or single-declaration mod wrapper)
+        if mm:
+            mod_pub = line.lstrip("\t").startswith("pub ")
+            mod_name = mm.group(2)
+            depth = code.count("{") - code.count("}")
+            direct_items = []
+            scan = idx
+            while scan < len(lines) and depth > 0:
+                scan_code = strip_strings_and_comments(lines[scan]).strip()
+                if depth == 1 and scan_code:
+                    if top_item_re.match(scan_code) or scan_code.startswith(("const if ", "const {")):
+                        direct_items.append((scan + 1, scan_code))
+                depth += scan_code.count("{") - scan_code.count("}")
+                scan += 1
+            if depth == 0 and len(direct_items) == 1:
+                _, child_code = direct_items[0]
+                cm = collapsible_item_re.match(child_code)
+                if cm:
+                    child_pub = bool(cm.group(1))
+                    child_kind = cm.group(2)
+                    child_name = cm.group(3)
+                    if not (mod_pub and not child_pub):
+                        if child_kind == "mod":
+                            record("R26_nested_mod_shortcut", p, idx, f"mod {mod_name}.{child_name} {{ ... }}")
+                        else:
+                            record("R26_nested_mod_shortcut", p, idx, f"{child_kind} {mod_name}.{child_name}")
 
         # Rule 27: redundant explicit type in `let x Type = Type {` or returning `Type {`
         m_fn_ret = re.match(r"^(?:pub\s+)?(?:export\s+)?fn\s+[A-Za-z0-9_]+\([^)]*\)\s+([A-Z][A-Za-z0-9_]*)\s*\{", s)

@@ -401,6 +401,36 @@ impl<T, E> Result<T, E> {
 }
 ```
 
+When a `mod` block only wraps another `mod` block or a single declaration (`fn`, `macro`, `struct`,
+`union`, `enum`, `trait`, `let`, `const let`, or type binding), use the dotted namespace shortcut
+instead of extra nesting:
+
+```stella
+// BAD: single-child nested mod wrapper
+pub mod write {
+	pub mod to {
+		pub fn file(path []u8) i32 { ... }
+		pub fn memory() Buffer { ... }
+	}
+}
+
+// BAD: single-declaration mod wrapper
+pub mod arena {
+	pub const let SLAB_SIZE usize = 1048576;
+}
+
+// GOOD
+pub mod write.to {
+	pub fn file(path []u8) i32 { ... }
+	pub fn memory() Buffer { ... }
+}
+
+pub const let arena.SLAB_SIZE usize = 1048576;
+```
+
+Keep explicit nested `mod` blocks when a namespace contains multiple items or needs different
+visibility between outer and inner modules.
+
 ## Type inference and shorthand literals
 
 ### 27. Use type inference when possible
