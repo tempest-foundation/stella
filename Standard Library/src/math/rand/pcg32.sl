@@ -20,7 +20,7 @@ pub export fn init(seed_value u64, sequence u64) State {
 	result
 }
 
-impl std.math.rand.Rng32 for State {
+impl std.math.rand.Rng<u32> for State {
 	fn next(generator *mut Self) u32 {
 		let old_state = generator.state;
 		generator.state = old_state *% 6364136223846793005 +% generator.increment;

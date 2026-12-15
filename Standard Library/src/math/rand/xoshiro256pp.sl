@@ -29,7 +29,7 @@ pub export fn init(seed u64) State {
 	result
 }
 
-impl std.math.rand.Rng64 for State {
+impl std.math.rand.Rng<u64> for State {
 	fn next(generator *mut Self) u64 {
 		let result = std.bit.rotate.left(generator.s0 +% generator.s3, 23) +% generator.s0;
 		let temporary = generator.s1 << 17;

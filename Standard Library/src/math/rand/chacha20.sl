@@ -82,7 +82,7 @@ pub export fn init(seed_value u64) State {
 	result
 }
 
-impl std.math.rand.Rng32 for State {
+impl std.math.rand.Rng<u32> for State {
 	fn next(generator *mut Self) u32 {
 		if generator.index >= 16 {
 			generate_block(generator);
