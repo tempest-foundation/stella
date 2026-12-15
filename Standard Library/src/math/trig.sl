@@ -121,7 +121,7 @@ pub fn atan<T f>(x T) T {
 	}
 	if std.math.is.inf(x) {
 		let half_pi = (std.math.num.PI cast T) * (0.5 cast T);
-		if std.math.is.signbit(x) { -half_pi } else { half_pi }
+		return if std.math.is.signbit(x) { -half_pi } else { half_pi };
 	}
 	let a = std.math.abs(x);
 	let mut result T = 0;
@@ -143,7 +143,7 @@ pub fn tan<T f>(x T) T {
 	let s = sin(x);
 	if c == 0 {
 		let z = (1 cast T) / (0 cast T);
-		if std.math.is.signbit(s) { -z } else { z }
+		return if std.math.is.signbit(s) { -z } else { z };
 	}
 	s / c
 }
@@ -188,22 +188,22 @@ pub fn atan2<T f>(y T, x T) T {
 		if x > z {
 			return if std.math.is.signbit(y) { -quarter } else { quarter };
 		}
-		if std.math.is.signbit(y) { -three_quarter } else { three_quarter }
+		return if std.math.is.signbit(y) { -three_quarter } else { three_quarter };
 	}
 	if std.math.is.inf(y) {
-		if std.math.is.signbit(y) { -p * 0.5 } else { p * 0.5 }
+		return if std.math.is.signbit(y) { -p * 0.5 } else { p * 0.5 };
 	}
 	if std.math.is.inf(x) {
 		if x > z {
 			return std.math.copysign(z, y);
 		}
-		if std.math.is.signbit(y) { -p } else { p }
+		return if std.math.is.signbit(y) { -p } else { p };
 	}
 	if x > z {
 		return atan(y / x);
 	}
 	if x < z {
-		if std.math.is.signbit(y) { atan(y / x) - p } else { atan(y / x) + p }
+		return if std.math.is.signbit(y) { atan(y / x) - p } else { atan(y / x) + p };
 	}
 	if y > z {
 		return p * 0.5;

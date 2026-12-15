@@ -73,7 +73,7 @@ pub fn pow<T f>(base T, exponent T) T {
 			return if negative_result { -zero } else { zero };
 		}
 		let magnitude = std.math.abs(base);
-		if negative_result { -magnitude } else { magnitude }
+		return if negative_result { -magnitude } else { magnitude };
 	}
 	if base < zero {
 		let integral = std.math.round.trunc(exponent);
@@ -81,7 +81,7 @@ pub fn pow<T f>(base T, exponent T) T {
 			return zero / zero;
 		}
 		let magnitude = std.math.exp.exp(exponent * std.math.exp.log(-base));
-		if odd_integer(integral) { -magnitude } else { magnitude }
+		return if odd_integer(integral) { -magnitude } else { magnitude };
 	}
 	std.math.exp.exp(exponent * std.math.exp.log(base))
 }

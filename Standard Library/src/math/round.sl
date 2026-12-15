@@ -35,7 +35,7 @@ pub fn ldexp<T f>(x T, exponent i32) T {
 	}
 	if target_exponent > (maximum_exponent + 1) cast i64 {
 		let infinity = (1 cast T) / (0 cast T);
-		if std.math.is.signbit(x) { -infinity } else { infinity }
+		return if std.math.is.signbit(x) { -infinity } else { infinity };
 	}
 	let mantissa_bits i32 = if @of.bits(T) == 16 {
 		10
@@ -47,7 +47,7 @@ pub fn ldexp<T f>(x T, exponent i32) T {
 	let minimum_subnormal_exponent i64 = (minimum_normal_exponent - mantissa_bits) cast _;
 	if target_exponent < minimum_subnormal_exponent {
 		let zero T = 0 cast _;
-		if std.math.is.signbit(x) { -zero } else { zero }
+		return if std.math.is.signbit(x) { -zero } else { zero };
 	}
 	if target_exponent <= minimum_normal_exponent cast i64 {
 		let scale_exponent i32 = (target_exponent - (minimum_normal_exponent cast i64)) cast _;

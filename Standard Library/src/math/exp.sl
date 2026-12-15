@@ -25,7 +25,7 @@ pub fn exp<T f>(x T) T {
 	}
 	let zero T = 0 cast _;
 	if std.math.is.inf(x) {
-		if x < zero { zero } else { x }
+		return if x < zero { zero } else { x };
 	}
 	if x == zero {
 		return 1 cast T;
@@ -55,7 +55,7 @@ pub fn expm1<T f>(x T) T {
 		return x;
 	}
 	if std.math.is.inf(x) {
-		if std.math.is.signbit(x) { -(1 cast T) } else { x }
+		return if std.math.is.signbit(x) { -(1 cast T) } else { x };
 	}
 	// Keep the Taylor path through a range where `exp(x) - 1` would lose the
 	// low-order bits, especially for f16 where the unit roundoff is much larger.
