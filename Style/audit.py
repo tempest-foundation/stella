@@ -94,18 +94,23 @@ top_decl_re = re.compile(
     r"^(?:pub\s+)?(?:export\s+|extern\s+)?(?:fn|struct|enum|union|trait|mod|const\s+let|type|macro)\b"
 )
 decl_name_re = re.compile(
-    r"^(\t*)(?:pub\s+)?(?:export\s+|extern\s+)?(?:fn|const\s+let|struct|enum|union|trait|macro)\s+([A-Za-z_][A-Za-z0-9_]*)"
+    r"^(\t*)(?:pub\s+)?(?:export\s+|extern\s+)?(?:fn|const\s+let|struct|enum|union|trait|macro)\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)*([A-Za-z_][A-Za-z0-9_]*)"
 )
-mod_open_re = re.compile(r"^(\t*)(?:pub\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{")
+mod_open_re = re.compile(
+    r"^(\t*)(?:pub\s+)?mod\s+((?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Za-z_][A-Za-z0-9_]*)\s*\{"
+)
 impl_open_re = re.compile(r"^(\t*)(?:impl|trait)\b.*\{")
 fn_decl_re = re.compile(
-    r"^(?:\t*)(?:pub\s+)?(?:export\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\("
+    r"^(?:\t*)(?:pub\s+)?(?:export\s+)?fn\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)*([A-Za-z_][A-Za-z0-9_]*)\s*\("
 )
 type_decl_re = re.compile(
-    r"^(?:\t*)(?:pub\s+)?(?:struct|enum|union|trait)\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+    r"^(?:\t*)(?:pub\s+)?(?:struct|enum|union|trait)\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)*([A-Za-z_][A-Za-z0-9_]*)\b"
 )
 const_decl_re = re.compile(
-    r"^(?:\t*)(?:pub\s+)?(?:export\s+)?const\s+let\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+    r"^(?:\t*)(?:pub\s+)?(?:export\s+)?const\s+let\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)*([A-Za-z_][A-Za-z0-9_]*)\b"
+)
+const_type_binding_re = re.compile(
+    r"\bconst\s+let\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Za-z_][A-Za-z0-9_]*(?:<[^>]*>)?\s+type\b"
 )
 let_decl_re = re.compile(
     r"^(\t+)let\s+(?:mut\s+)?([a-z_][a-z0-9_]*)\b([^=;]*)=\s*(.*)$"
@@ -246,7 +251,7 @@ for p in SL_FILES:
             if not pascal_re.match(ty_name):
                 record("R3_type_naming", p, idx, ty_name)
         m_const = const_decl_re.match(line)
-        if m_const and len(line) == len(s) and not re.search(r"\bconst\s+let\s+[A-Za-z_][A-Za-z0-9_]*\s+type\b", line):
+        if m_const and len(line) == len(s) and not const_type_binding_re.search(line):
             c_name = m_const.group(1)
             if not screaming_re.match(c_name):
                 record("R3_const_naming", p, idx, c_name)
@@ -392,7 +397,7 @@ for p in SL_FILES:
                 cur_scope, cur_ind = scope_stack[-1]
                 if not cur_scope.startswith("impl@") and tabs == cur_ind:
                     m = decl_name_re.match(line)
-                    if m and "extern fn " not in line and not (idx >= 2 and "link.name" in lines[idx - 2]) and not re.search(r"\bconst\s+let\s+[A-Za-z_][A-Za-z0-9_]*\s+type\b", line):
+                    if m and "extern fn " not in line and not (idx >= 2 and "link.name" in lines[idx - 2]) and not const_type_binding_re.search(line):
                         kind_kw, name = m.group(1), m.group(2)
                         if not name.startswith(("LLVM", "SDL_", "_")) and "_" in name:
                             prefix = name.split("_")[0]
