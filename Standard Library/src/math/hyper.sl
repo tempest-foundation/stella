@@ -32,11 +32,11 @@ pub fn tanh<T f>(x T) T {
 		return x;
 	}
 	if std.math.is.inf(x) {
-		if std.math.is.signbit(x) { -(1 cast T) } else { (1 cast T) }
+		return if std.math.is.signbit(x) { -(1 cast T) } else { (1 cast T) };
 	}
 	let e_minus_one = std.math.exp.expm1(2 * std.math.abs(x));
 	if std.math.is.inf(e_minus_one) {
-		if std.math.is.signbit(x) { -(1 cast T) } else { (1 cast T) }
+		return if std.math.is.signbit(x) { -(1 cast T) } else { (1 cast T) };
 	}
 	let value = e_minus_one / (e_minus_one + (2 cast T));
 	if std.math.is.signbit(x) { -value } else { value }
