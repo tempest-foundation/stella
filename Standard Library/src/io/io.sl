@@ -11,6 +11,161 @@ pub trait Reader {
 pub trait Writer {
 	/// Writes up to `buffer.len` bytes and returns the accepted byte count or an error.
 	fn write(self *mut Self, buffer []u8) std.err.Result<usize, std.err.Code>;
+
+	/// Writes a string slice or formatted output through `self`, expanding at compile time.
+	pub macro write(self *mut Self, s []u8, ...) std.err.Code {
+		const if @of.len(...) == 0 && s.len == 0 {
+			.Success
+		} else if s.len == 0 {
+			@diag.err("E_FMT_ARGS", "too many formatting arguments");
+			.InvalidArgument
+		} else {
+			let mut res std.err.Code = .Success;
+			const for let mut i usize = 0; let mut start usize = 0;
+				let mut arg_i usize = 0; let mut wrote_any usize = 0; i < s.len; i += 1 {
+				const if s[i] == '}' {
+					const if i + 1 < s.len && s[i + 1] == '}' {
+						const let chunk []u8 = s[start..i + 1];
+						const if wrote_any == 0 {
+							res = std.io.all.write(self, chunk);
+							const {
+								wrote_any = 1;
+							}
+						} else {
+							if res == .Success {
+								res = std.io.all.write(self, chunk);
+							}
+						}
+						const {
+							i += 1;
+							start = i + 1;
+						}
+					} else {
+						@diag.err("E_FMT_SPEC", "unmatched '}' in format string");
+					}
+				} else if s[i] == '{' {
+					const if i + 1 >= s.len {
+						@diag.err("E_FMT_SPEC", "unclosed '{' in format string");
+					} else if s[i + 1] == '{' {
+						const let chunk []u8 = s[start..i + 1];
+						const if wrote_any == 0 {
+							res = std.io.all.write(self, chunk);
+							const {
+								wrote_any = 1;
+							}
+						} else {
+							if res == .Success {
+								res = std.io.all.write(self, chunk);
+							}
+						}
+						const {
+							i += 1;
+							start = i + 1;
+						}
+					} else {
+						const if start < i {
+							const let chunk []u8 = s[start..i];
+							const if wrote_any == 0 {
+								res = std.io.all.write(self, chunk);
+								const {
+									wrote_any = 1;
+								}
+							} else {
+								if res == .Success {
+									res = std.io.all.write(self, chunk);
+								}
+							}
+						}
+						const if s[i + 1] == '}' {
+							const if arg_i >= @of.len(...) {
+								@diag.err("E_FMT_ARGS", "missing formatting argument");
+							} else {
+								const if wrote_any == 0 {
+									res = std.io.fmt.emit.value(self, ...[arg_i], 0);
+									const {
+										wrote_any = 1;
+									}
+								} else {
+									if res == .Success {
+										res = std.io.fmt.emit.value(self, ...[arg_i], 0);
+									}
+								}
+								const {
+									arg_i += 1;
+									i += 1;
+									start = i + 1;
+								}
+							}
+						} else if i + 2 < s.len && s[i + 2] == '}'
+							&& (s[i + 1] == 'x' || s[i + 1] == 'c') {
+							const if arg_i >= @of.len(...) {
+								@diag.err("E_FMT_ARGS", "missing formatting argument");
+							} else {
+								const let spec u8 = s[i + 1];
+								const if wrote_any == 0 {
+									res = std.io.fmt.emit.value(self, ...[arg_i], spec);
+									const {
+										wrote_any = 1;
+									}
+								} else {
+									if res == .Success {
+										res = std.io.fmt.emit.value(self, ...[arg_i], spec);
+									}
+								}
+								const {
+									arg_i += 1;
+									i += 2;
+									start = i + 1;
+								}
+							}
+						} else if i + 3 < s.len && s[i + 1] == 'c' && s[i + 2] == 's'
+							&& s[i + 3] == '}' {
+							const if arg_i >= @of.len(...) {
+								@diag.err("E_FMT_ARGS", "missing formatting argument");
+							} else {
+								const if wrote_any == 0 {
+									res = std.io.fmt.emit.value(self, ...[arg_i], 's');
+									const {
+										wrote_any = 1;
+									}
+								} else {
+									if res == .Success {
+										res = std.io.fmt.emit.value(self, ...[arg_i], 's');
+									}
+								}
+								const {
+									arg_i += 1;
+									i += 3;
+									start = i + 1;
+								}
+							}
+						} else {
+							@diag.err("E_FMT_SPEC", "invalid format specifier");
+						}
+					}
+				}
+				const if i + 1 == s.len {
+					const if start < s.len {
+						const let tail []u8 = s[start..s.len];
+						const if wrote_any == 0 {
+							res = std.io.all.write(self, tail);
+							const {
+								wrote_any = 1;
+							}
+						} else {
+							if res == .Success {
+								res = std.io.all.write(self, tail);
+							}
+						}
+					}
+					const if arg_i != @of.len(...) {
+						@diag.err("E_FMT_ARGS", "too many formatting arguments");
+					}
+				}
+			}
+			res
+		}
+	}
 }
 
 /// Origins accepted by `seek`.

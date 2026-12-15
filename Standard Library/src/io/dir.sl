@@ -28,7 +28,7 @@ fn valid_directory(directory *Directory) bool {
 
 /// Opens a directory at `path` and returns its handle or an error.
 pub export fn open(path [*]u8) std.err.Result<Directory, std.err.Code> {
-	let handle = std.err.try!(std.os.fs.dir.open(path));
+	let handle = std.os.fs.dir.open(path).try!();
 	.Ok(.{ handle = handle })
 }
 

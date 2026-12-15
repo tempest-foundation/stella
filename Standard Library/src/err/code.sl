@@ -161,12 +161,11 @@ impl Code {
 	pub export fn name(self Self) []u8 {
 		@of.name.tag(self)
 	}
-}
 
-/// Propagates a non-`.Success` `Code` to the enclosing function.
-pub macro try_code(code std.err.Code) {
-	let c std.err.Code = code;
-	if c != .Success {
-		return c;
+	/// Propagates a non-`.Success` `Code` to the enclosing function.
+	pub macro try(self Self) {
+		if self != .Success {
+			return self;
+		}
 	}
 }

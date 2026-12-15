@@ -155,7 +155,7 @@ pub mod parse {
 			let mut digits usize = 0;
 			let base64 u64 = base cast _;
 			for {
-				let next = std.err.try!(sc.next_byte());
+				let next = sc.next_byte().try!();
 				match next {
 					.None => {
 						if digits == 0 {
@@ -193,7 +193,7 @@ pub mod parse {
 			if ws_err != .Success {
 				return .Err(ws_err);
 			}
-			let first = std.err.try!(sc.next_byte());
+			let first = sc.next_byte().try!();
 			let mut negative = false;
 			match first {
 				.None => return .Err(.NoDataAvailable),
@@ -210,7 +210,7 @@ pub mod parse {
 			} else {
 				max_val cast u64
 			};
-			let mag = std.err.try!(bounded.uint(sc, 10, limit, false));
+			let mag = bounded.uint(sc, 10, limit, false).try!();
 			if negative {
 				return .Ok(((0 cast u64) -% mag) cast i64);
 			}
@@ -224,7 +224,7 @@ pub mod parse {
 		if ws_err != .Success {
 			return .Err(ws_err);
 		}
-		let first = std.err.try!(sc.next_byte());
+		let first = sc.next_byte().try!();
 		let mut negative = false;
 		match first {
 			.None => return .Err(.NoDataAvailable),
@@ -241,7 +241,7 @@ pub mod parse {
 		let mut seen_dot = false;
 		let mut frac_scale f64 = 1.0;
 		for {
-			let next = std.err.try!(sc.next_byte());
+			let next = sc.next_byte().try!();
 			match next {
 				.None => break,
 				.Some(b) => {
@@ -258,7 +258,7 @@ pub mod parse {
 						seen_dot = true;
 					} else if (b == 'e' || b == 'E') && digits > 0 {
 						let mut exp_neg = false;
-						let exp_first = std.err.try!(sc.next_byte());
+						let exp_first = sc.next_byte().try!();
 						match exp_first {
 							.None => return .Err(.BadMessage),
 							.Some(eb) => {
@@ -269,7 +269,7 @@ pub mod parse {
 								}
 							}
 						}
-						let exp_mag = std.err.try!(bounded.uint(sc, 10, 308, false));
+						let exp_mag = bounded.uint(sc, 10, 308, false).try!();
 						let mut step usize = 0;
 						for step < (exp_mag cast usize) {
 							if exp_neg {
@@ -302,7 +302,7 @@ pub mod parse {
 		if ws_err != .Success {
 			return .Err(ws_err);
 		}
-		let first = std.err.try!(sc.next_byte());
+		let first = sc.next_byte().try!();
 		match first {
 			.None => .Err(.NoDataAvailable),
 			.Some(b) => {
@@ -370,7 +370,7 @@ pub mod parse {
 	}
 
 	fn read_raw_byte<R Reader>(sc *mut std.io.scan.Scanner<R>) std.err.Result<u8, std.err.Code> {
-		match std.err.try!(sc.next_byte()) {
+		match sc.next_byte().try!() {
 			.None => .Err(.NoDataAvailable),
 			.Some(b) => .Ok(b)
 		}

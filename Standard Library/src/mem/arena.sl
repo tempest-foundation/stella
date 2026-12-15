@@ -174,7 +174,7 @@ impl<A std.mem.Allocator> std.mem.Allocator for Allocator<A> {
 			DEFAULT_SLAB_SIZE
 		};
 		let slab_size = if min_needed > base_slab { min_needed } else { base_slab };
-		let raw = std.err.try!(self.backing.alloc(slab_size, slab_align));
+		let raw = self.backing.alloc(slab_size, slab_align).try!();
 		let slab *mut Slab = raw cast _;
 		slab.size = slab_size;
 		slab.align = slab_align;

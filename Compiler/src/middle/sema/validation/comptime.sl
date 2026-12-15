@@ -1148,18 +1148,35 @@ mod ct {
 					let mut arg_vals front.aosoa.ValList<CtVal> =
 						front.aosoa.ValList<CtVal>.empty();
 					if a.expr_kind(lhs) == front.aosoa.ExprKind.Member && sym.fn_decl.is_valid() {
-						let fparams = a.fn_params(sym.fn_decl);
-						if fparams.len > 0 {
-							let p0 front.aosoa.ParamId = .{ raw = a.span_get(fparams, 0) };
-							if std.str.eq(a.param_name(p0), "self") {
-								let recv_e = a.expr_lhs(lhs);
-								let rv CtVal = expr(sema, recv_e, env, null, depth + 1);
-								if rv.kind == CtKind.Invalid {
-									arg_vals.free_array();
-									return invalid();
+						let mut prepend_recv = a.expr_flag(e, front.aosoa.expr_flag.is_call.METHOD);
+						if !prepend_recv {
+							let sty ?*mut middle.types.StType = sym.ty;
+							let recv_e = a.expr_lhs(lhs);
+							let recv_sty ?*opaque = a.expr_sema_ty(recv_e);
+							if sty != null && recv_sty != null {
+								let su *mut middle.types.StType = middle.types.underlying(sty);
+								if su.kind == .Function && su.fn_params.len > 0 {
+									let mut rty *mut middle.types.StType = middle.types.underlying(
+										(recv_sty mutcast) cast *mut middle.types.StType
+									);
+									if rty.kind == .Pointer {
+										rty = middle.types.underlying(rty.base_type());
+									}
+									prepend_recv = SemaContext.is_receiver_param_type(
+										su.fn_params.data[0],
+										rty
+									);
 								}
-								let _ = arg_vals.push(&sema.aosoa.arena, rv);
 							}
+						}
+						if prepend_recv {
+							let recv_e = a.expr_lhs(lhs);
+							let rv CtVal = expr(sema, recv_e, env, null, depth + 1);
+							if rv.kind == CtKind.Invalid {
+								arg_vals.free_array();
+								return invalid();
+							}
+							let _ = arg_vals.push(&sema.aosoa.arena, rv);
 						}
 					}
 					for let mut i usize = 0; i < (args_sp.len cast usize); i += 1 {

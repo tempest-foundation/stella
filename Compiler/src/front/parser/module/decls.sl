@@ -100,6 +100,30 @@ pub mod parse_mod {
 						p.aosoa.set_fn_body(fn_d, parse_stmt.block(p));
 					}
 					let _ = mbuf.push(&p.aosoa.arena, fn_d.raw);
+				} else if p.at(front.token.TokenKind.KwMacro) {
+					if mexport {
+						front.log.report(
+							p.diag,
+							front.log.Level.Error,
+							p.peek(0).loc,
+							"`export` is not supported on macros",
+							front.log.DiagCode.ParseExpectedToken
+						);
+					}
+					let mloc = p.peek(0).loc;
+					p.consume();
+					if !p.at(front.token.TokenKind.Ident) {
+						p.report_expected("macro name");
+						continue;
+					}
+					let mname []u8 = p.consume().text;
+					let fn_d = p.aosoa.alloc_fn_decl(mname, mloc);
+					p.aosoa.set_fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.MACRO, true);
+					p.aosoa.set_fn_flag(fn_d, front.aosoa.decl_flag.fn_decl.PUB, mpub);
+					p.aosoa.set_fn_attrs(fn_d, mattrs, mattr_loc);
+					parse_type.fn_signature(p, fn_d);
+					p.aosoa.set_fn_body(fn_d, parse_stmt.block(p));
+					let _ = mbuf.push(&p.aosoa.arena, fn_d.raw);
 				} else if p.at(front.token.TokenKind.KwConst) {
 					if mexport {
 						front.log.report(

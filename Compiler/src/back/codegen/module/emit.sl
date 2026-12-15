@@ -21,7 +21,8 @@ pub mod declare_fn {
 		cg *mut back.codegen.expressions.CodegenState,
 		entry *middle.sema.validation.ImplMethodEntry
 	) {
-		if entry.fn_decl.is_null() {
+		if entry.fn_decl.is_null()
+			|| cg.sema.aosoa.fn_flag(entry.fn_decl, front.aosoa.decl_flag.fn_decl.MACRO) {
 			return;
 		}
 		if back.codegen.expressions.find.function(cg, entry.sym.mangled) != null {
@@ -226,6 +227,7 @@ pub fn emit_module(cg *mut back.codegen.expressions.CodegenState, m *front.aosoa
 			&& !middle.types.has_abstract(entry.target_ty)
 			&& !middle.types.has_abstract(entry.sym.ty)
 			&& !a.fn_flag(entry.fn_decl, front.aosoa.decl_flag.fn_decl.EXTERN)
+			&& !a.fn_flag(entry.fn_decl, front.aosoa.decl_flag.fn_decl.MACRO)
 			&& a.fn_body(entry.fn_decl).is_valid() {
 			let prev_mod ?*front.aosoa.ValList<[]u8> = cg.sema.current_mod_path;
 			cg.sema.current_mod_path = &entry.mod_path;
