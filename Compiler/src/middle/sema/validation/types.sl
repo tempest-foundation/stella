@@ -253,7 +253,7 @@ impl SemaContext {
 						let valid_w bool = if pk == 2 {
 							w == 16 || w == 32 || w == 64 || w == 128
 						} else {
-							w > 0 && (w cast i64) > 0
+							w > 0 && w <= (0x7FFFFFFF cast u64)
 						};
 						if !valid_w {
 							front.log.report(

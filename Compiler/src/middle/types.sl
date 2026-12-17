@@ -880,23 +880,24 @@ pub fn prim_from_name(tx *mut TypeContext, n []u8) ?*mut StType {
 		return tx.float_ty(128);
 	}
 	if n.len >= 2 && (n[0] == 'u' || n[0] == 'i') {
-		let mut w i32 = 0;
+		let mut w u64 = 0;
 		for let mut i usize = 1; i < n.len; i += 1 {
 			if n[i] < '0' || n[i] > '9' {
 				return null;
 			}
-			w = w * 10 + ((n[i] - '0') cast i32);
-			if w > 65535 {
+			let d u64 = (n[i] - '0') cast u64;
+			if w > ((0x7FFFFFFF cast u64) - d) / 10 {
 				return null;
 			}
+			w = w * 10 + d;
 		}
-		if w <= 0 {
+		if w == 0 {
 			return null;
 		}
 		if n[0] == 'u' {
-			return tx.uint(w);
+			return tx.uint(w cast i32);
 		}
-		return tx.sint(w);
+		return tx.sint(w cast i32);
 	}
 	null
 }

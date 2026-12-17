@@ -1107,6 +1107,14 @@ impl<T u32 | u64> Kind for Wrap<T> { fn kind(self *Self) u8 { let _ = self; 2 } 
 pub fn load_ptr<T>(p **T) *T {
 	@atomic.load(p, acquire)
 }
+
+pub fn wide_exact<T u70000 | i70000>(x T) T {
+	x + 1
+}
+
+pub fn use_wide_exact(a u70000, b i<70000>) (u70000, i70000) {
+	(wide_exact(a), wide_exact(b))
+}
 EOF
 "$compiler" "$work_dir/atomic_generic_def_ok.sl" --build.compile-only "--build.output=$work_dir/atomic_generic_def_ok.o" --diag.warn-error --diag.color=never
 

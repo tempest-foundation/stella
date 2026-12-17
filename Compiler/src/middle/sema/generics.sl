@@ -194,18 +194,19 @@ pub mod type_param {
 			return .Float;
 		}
 		if n.len >= 2 && (n[0] == 'i' || n[0] == 'u') {
-			let mut w i32 = 0;
+			let mut w u64 = 0;
 			for let mut i usize = 1; i < n.len; i += 1 {
 				if n[i] < '0' || n[i] > '9' {
 					return .Other;
 				}
-				w = w * 10 + ((n[i] - '0') cast i32);
-				if w > 65535 {
+				let d u64 = (n[i] - '0') cast u64;
+				if w > ((0x7FFFFFFF cast u64) - d) / 10 {
 					return .Other;
 				}
+				w = w * 10 + d;
 			}
 			if w > 0 {
-				*out_width = w;
+				*out_width = w cast i32;
 				return if n[0] == 'i' { ExactPrimKind.Sint } else { ExactPrimKind.Uint };
 			}
 		}
