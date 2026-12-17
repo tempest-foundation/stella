@@ -516,7 +516,7 @@ Components are lowercase and map to the repository layout:
 | `loader` | `Loader/` | `src`, `tests` |
 | `bindings` | `Bindings/` | `src` |
 | `libs` | `Libraries/` | `<library>` |
-| `editors` | `Editors/` | `mate`, `zed` |
+| `editors` | `Editors/` | `mate`, `neovim`, `tree-sitter`, `zed` |
 | `bench` | `Bench/` | -- |
 | `docs` | `Documentation/`, `README.md`, `AGENTS.md`, `License/` | -- |
 | `style` | `Style/` | `guide`, `audit` |
