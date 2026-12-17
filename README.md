@@ -43,7 +43,7 @@ pub fn main() {
 | [Loader](Loader/) | The dynamic loader for Stella binaries. (`ld-stella`) |
 | [Bindings](Bindings/) | Language and system bindings. (`stellabind`) |
 | [Libraries](Libraries/) | Additional Stella libraries. |
-| [Editors](Editors/) | Editor integrations for Mate and Zed. |
+| [Editors](Editors/) | Editor integrations (Mate, Neovim, Zed) and shared Tree-sitter grammar. |
 | [Bench](Bench/) | Benchmark harness and workloads. |
 | [Style](Style/) | The official style guide and automated linter. |
 | [Tools](Tools/) | Repository maintenance scripts. |

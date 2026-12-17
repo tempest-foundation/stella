@@ -1,6 +1,10 @@
 {
   "comments": {
-    "lineComment": "//"
+    "lineComment": "//",
+    "blockComment": [
+      "/*",
+      "*/"
+    ]
   },
   "brackets": [
     [
@@ -62,7 +66,7 @@
   ],
   "wordPattern": "(-?\\d*\\.\\d\\w*)|([^\\W\\d_]\\w*)",
   "indentationRules": {
-    "increaseIndentPattern": "^\\s*(?:(?:(?:pub|export|extern)\\s+)*(?:fn|macro|mod|struct|union|enum|trait|impl|if|else|for|match)\\b.*\\{|\\{)\\s*$",
+    "increaseIndentPattern": "^\\s*(?:(?:(?:pub|export|extern|const)\\s+)*(?:fn|macro|mod|struct|union|enum|trait|impl|if|else|for|match)\\b.*\\{|(?:const\\s+)?\\{)\\s*$",
     "decreaseIndentPattern": "^\\s*\\}"
   }
 }

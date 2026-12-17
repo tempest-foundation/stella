@@ -29,6 +29,10 @@
 ; Declarations & Names
 ; ==============================================================================
 
+; Scoped declaration prefixes (overridden below for leaf names)
+(scoped_identifier
+  (identifier) @variable)
+
 ; Modules
 (mod_declaration
   name: (dotted_identifier (identifier) @variable))
@@ -37,21 +41,45 @@
 (function_declaration
   name: (identifier) @function)
 
+(function_declaration
+  name: (scoped_identifier
+    name: (_) @function))
+
 (macro_declaration
   name: (identifier) @function)
+
+(macro_declaration
+  name: (scoped_identifier
+    name: (_) @function))
 
 ; Types (struct, union, enum, trait, impl)
 (struct_declaration
   name: (identifier) @type)
 
+(struct_declaration
+  name: (scoped_identifier
+    name: (_) @type))
+
 (union_declaration
   name: (identifier) @type)
+
+(union_declaration
+  name: (scoped_identifier
+    name: (_) @type))
 
 (enum_declaration
   name: (identifier) @type)
 
+(enum_declaration
+  name: (scoped_identifier
+    name: (_) @type))
+
 (trait_declaration
   name: (identifier) @type)
+
+(trait_declaration
+  name: (scoped_identifier
+    name: (_) @type))
 
 (trait_member
   name: (identifier) @function)
@@ -65,6 +93,10 @@
 
 (type_binding_declaration
   name: (identifier) @type)
+
+(type_binding_declaration
+  name: (scoped_identifier
+    name: (_) @type))
 
 (type_parameter
   name: (identifier) @type)
@@ -88,6 +120,10 @@
 ; Variables & Parameters
 (variable_declaration
   name: (identifier) @variable)
+
+(variable_declaration
+  name: (scoped_identifier
+    name: (_) @variable))
 
 (parameter
   name: (identifier) @variable.parameter)
@@ -164,7 +200,25 @@
 
 (member_expression
   object: (builtin_variable) @variable.special
-  property: (identifier) @function.builtin)
+  property: (_) @function.builtin)
+
+(member_expression
+  object: (member_expression
+    object: (builtin_variable) @variable.special
+    property: (_) @variable.special)
+  property: (_) @function.builtin)
+
+(builtin_call_expression
+  function: (member_expression
+    object: (builtin_variable) @variable.special
+    property: (_) @function.builtin))
+
+(builtin_call_expression
+  function: (member_expression
+    object: (member_expression
+      object: (builtin_variable) @variable.special
+      property: (_) @variable.special)
+    property: (_) @function.builtin))
 
 ; ==============================================================================
 ; Types
@@ -174,6 +228,7 @@
   (#eq? @variable.language.this "Self"))
 
 (builtin_type) @type.builtin
+(never_type) @type.builtin
 (generic_type_marker) @type.builtin
 "type" @type.builtin
 
@@ -206,6 +261,7 @@
   "else"
   "for"
   "return"
+  "yield"
   "unreachable"
   "break"
   "continue"
@@ -262,6 +318,15 @@
   operator: _ @operator)
 
 (pointer_type
+  "?" @operator)
+
+(pointer_type
+  "*" @operator)
+
+(many_pointer_type
+  "?" @operator)
+
+(many_pointer_type
   "*" @operator)
 
 (match_arm
