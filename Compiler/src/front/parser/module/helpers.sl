@@ -185,6 +185,38 @@ pub mod parse_helper {
 		true
 	}
 
+	fn format_sized_prim_name(
+		a *mut front.aosoa.AoSoAContext,
+		tr front.aosoa.TypeRefId
+	) []u8 {
+		let we = a.typeref_typeof_expr(tr);
+		if !we.is_valid() || a.expr_kind(we) != front.aosoa.ExprKind.IntLit {
+			return "";
+		}
+		let pk = a.typeref_base(tr).raw;
+		let prefix u8 = if pk == 0 {
+			'u' cast u8
+		} else if pk == 1 {
+			'i' cast u8
+		} else {
+			'f' cast u8
+		};
+		let mut v u64 = a.expr_int_val(we);
+		let mut digits [24]u8;
+		let mut dlen usize = 0;
+		for dlen == 0 || v > 0 {
+			dlen += 1;
+			digits[24 - dlen] = ('0' cast u8) + ((v % 10) cast u8);
+			v /= 10;
+		}
+		let out [*]mut u8 = front.aosoa.arena_mem.alloc(&a.arena, 1 + dlen) cast [*]mut u8;
+		out[0] = prefix;
+		for let mut i usize = 0; i < dlen; i += 1 {
+			out[1 + i] = digits[24 - dlen + i];
+		}
+		out[0..(1 + dlen)]
+	}
+
 	/// Executes `generic_params`.
 	pub fn generic_params(p *mut Parser) front.aosoa.SpanU32 {
 		if !p.at_binop(front.token.Op.Lt) {
@@ -218,9 +250,15 @@ pub mod parse_helper {
 					break;
 				}
 				if !p.at(front.token.TokenKind.Comma) && !p.at_gt_close() {
+					let mut in_trait_bounds = false;
+					let mut prev_was_pipe = false;
 					for {
 						let mloc = p.peek(0).loc;
-						if p.at(front.token.TokenKind.Ident) && std.str.eq(p.peek(0).text, "i") {
+						let next_tok = p.peek(1);
+						let next_lt bool = next_tok.kind == front.token.TokenKind.Operator
+							&& next_tok.op == front.token.Op.Lt && !next_tok.compound_assignment;
+						if !in_trait_bounds && !next_lt && p.at(front.token.TokenKind.Ident)
+							&& std.str.eq(p.peek(0).text, "i") {
 							p.consume();
 							let _ = ts_buf.push(
 								&p.aosoa.arena,
@@ -230,7 +268,8 @@ pub mod parse_helper {
 									mloc
 								).raw
 							);
-						} else if p.at(front.token.TokenKind.Ident)
+						} else if !in_trait_bounds && !next_lt
+							&& p.at(front.token.TokenKind.Ident)
 							&& std.str.eq(p.peek(0).text, "u") {
 							p.consume();
 							let _ = ts_buf.push(
@@ -241,7 +280,8 @@ pub mod parse_helper {
 									mloc
 								).raw
 							);
-						} else if p.at(front.token.TokenKind.Ident)
+						} else if !in_trait_bounds && !next_lt
+							&& p.at(front.token.TokenKind.Ident)
 							&& std.str.eq(p.peek(0).text, "f") {
 							p.consume();
 							let _ = ts_buf.push(
@@ -255,12 +295,20 @@ pub mod parse_helper {
 						} else {
 							let bound = p.parse_type();
 							if bound.is_valid() {
-								let bp = p.aosoa.typeref_path(bound);
-								let bname []u8 = if bp.len == 1 {
-									p.aosoa.str(.{ raw = p.aosoa.span_get(bp, 0) })
+								let is_sized_prim = p.aosoa.typeref_kind(bound)
+									== front.aosoa.TypeRefKind.SizedPrim;
+								let bname []u8 = if is_sized_prim {
+									format_sized_prim_name(p.aosoa, bound)
 								} else {
-									p.aosoa.typeref_name(bound)
+									let bp = p.aosoa.typeref_path(bound);
+									if bp.len == 1 {
+										p.aosoa.str(.{ raw = p.aosoa.span_get(bp, 0) })
+									} else {
+										p.aosoa.typeref_name(bound)
+									}
 								};
+								let next_is_pipe = p.at_binop(front.token.Op.BitOr);
+								let next_is_plus = p.at_binop(front.token.Op.Add);
 								let is_int_prim bool = std.str.eq(bname, "usize")
 									|| std.str.eq(bname, "isize")
 									|| std.str.eq(bname, "u8") || std.str.eq(bname, "u16")
@@ -268,7 +316,23 @@ pub mod parse_helper {
 									|| std.str.eq(bname, "i8") || std.str.eq(bname, "i16")
 									|| std.str.eq(bname, "i32") || std.str.eq(bname, "i64")
 									|| std.str.eq(bname, "bool");
-								if is_int_prim && ts_buf.len == 0 && tb_buf.len == 0 {
+								let is_float_prim bool = std.str.eq(bname, "f16")
+									|| std.str.eq(bname, "f32")
+									|| std.str.eq(bname, "f64")
+									|| std.str.eq(bname, "f128");
+								if !in_trait_bounds
+									&& (prev_was_pipe || next_is_pipe || is_float_prim
+									|| is_sized_prim || (is_int_prim && next_is_plus)) {
+									let _ = ts_buf.push(
+										&p.aosoa.arena,
+										p.aosoa.alloc_type_set_member(
+											front.aosoa.TypeSetMemberKind.Exact,
+											bname,
+											mloc
+										).raw
+									);
+								} else if is_int_prim && !next_is_plus && ts_buf.len == 0
+									&& tb_buf.len == 0 {
 									kind = front.aosoa.GenericParamKind.Const;
 									const_type = bound;
 								} else {
@@ -276,10 +340,16 @@ pub mod parse_helper {
 								}
 							}
 						}
-						if !p.at_binop(front.token.Op.BitOr) && !p.at_binop(front.token.Op.Add) {
+						if p.at_binop(front.token.Op.BitOr) {
+							p.consume();
+							prev_was_pipe = true;
+						} else if p.at_binop(front.token.Op.Add) {
+							p.consume();
+							in_trait_bounds = true;
+							prev_was_pipe = false;
+						} else {
 							break;
 						}
-						p.consume();
 					}
 				}
 			}

@@ -1607,8 +1607,9 @@ pub mod type_set_overload {
 			members.free_array();
 			return null;
 		}
-		let mut common_ret ?*mut middle.types.StType = null;
-		let mut ret_is_tp = false;
+		let mut first_ret ?*mut middle.types.StType = null;
+		let mut all_ret_eq_first = true;
+		let mut all_ret_eq_member = true;
 		let mut all_pure = true;
 		for let mut mi usize = 0; mi < members.len; mi += 1 {
 			let m = members.data[mi];
@@ -1644,26 +1645,25 @@ pub mod type_set_overload {
 				all_pure = false;
 			}
 			if mi == 0 {
-				if middle.types.eq(matched_ret, m) {
-					ret_is_tp = true;
-				} else {
-					common_ret = matched_ret;
-				}
-			} else if ret_is_tp {
-				if !middle.types.eq(matched_ret, m) {
-					members.free_array();
-					return null;
-				}
-			} else if !middle.types.eq(matched_ret, common_ret) {
+				first_ret = matched_ret;
+			} else if !middle.types.eq(matched_ret, first_ret) {
+				all_ret_eq_first = false;
+			}
+			if !middle.types.eq(matched_ret, m) {
+				all_ret_eq_member = false;
+			}
+			if !all_ret_eq_first && !all_ret_eq_member {
 				members.free_array();
 				return null;
 			}
 		}
 		members.free_array();
-		let ret_ty *mut middle.types.StType = if ret_is_tp {
+		let ret_ty *mut middle.types.StType = if all_ret_eq_member && !all_ret_eq_first {
 			tp
-		} else if common_ret != null {
-			common_ret
+		} else if all_ret_eq_first && first_ret != null {
+			first_ret
+		} else if all_ret_eq_member {
+			tp
 		} else {
 			return null;
 		};

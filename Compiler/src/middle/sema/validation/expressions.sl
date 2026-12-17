@@ -1420,9 +1420,17 @@ impl SemaContext {
 	}
 
 	fn is_valid_atomic_elem_type(
+		a *front.aosoa.AoSoAContext,
 		k front.aosoa.ExprKind,
 		elem_u *mut middle.types.StType
 	) bool {
+		if elem_u.kind == middle.types.TypeKind.TypeParam {
+			return middle.sema.generics.type_param.supports_atomic(
+				a,
+				.{ raw = elem_u.generic_param_id },
+				k
+			);
+		}
 		let is_int bool = (elem_u.kind == middle.types.TypeKind.UInt
 			|| elem_u.kind == middle.types.TypeKind.SInt)
 			&& (elem_u.width == 8 || elem_u.width == 16 || elem_u.width == 32
@@ -1604,7 +1612,7 @@ impl SemaContext {
 
 		let elem_ty *mut middle.types.StType = ptr_u.base_type();
 		let elem_u *mut middle.types.StType = middle.types.underlying(elem_ty);
-		if !is_valid_atomic_elem_type(k, elem_u) {
+		if !is_valid_atomic_elem_type(a, k, elem_u) {
 			front.log.report(
 				self.diag,
 				front.log.Level.Error,

@@ -133,7 +133,9 @@ impl Parser {
 	/// Executes `parse_shift` (parse shift).
 	pub fn parse_shift(self *mut Parser) front.aosoa.ExprId {
 		let mut lhs = self.parse_additive();
-		for self.at_binop(front.token.Op.Shl) || self.at_binop(front.token.Op.Shr) {
+		for self.at_binop(front.token.Op.Shl)
+			|| ((!self.parsing_generic_arg || self.generic_arg_nesting != 0)
+			&& self.at_binop(front.token.Op.Shr)) {
 			let op_tok = self.consume();
 			let rhs = self.parse_additive();
 			lhs = make_binary(self.aosoa, op_tok, lhs, rhs);

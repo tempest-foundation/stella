@@ -989,6 +989,126 @@ fn f() u32 {
 }
 ' "E_TYPE_MISMATCH"
 expect_sema_err "atomic_float_unsupported" 'fn f(p *f32) f32 { @atomic.load(p) }' "E_TYPE_MISMATCH"
+expect_sema_err "atomic_generic_unconstrained" 'fn f<T>(p *T) T { @atomic.load(p) }' "E_TYPE_MISMATCH"
+expect_sema_err "atomic_generic_uint_unbounded" 'fn f<T u>(p *T) T { @atomic.load(p) }' "E_TYPE_MISMATCH"
+expect_sema_err "atomic_generic_sint_unbounded" 'fn f<T i>(p *T) T { @atomic.load(p) }' "E_TYPE_MISMATCH"
+expect_sema_err "atomic_generic_int_unbounded" 'fn f<T i | u>(p *T) T { @atomic.load(p) }' "E_TYPE_MISMATCH"
+expect_sema_err "atomic_generic_float" 'fn f<T f>(p *T) T { @atomic.load(p) }' "E_TYPE_MISMATCH"
+expect_sema_err "atomic_generic_mixed_float" 'fn f<T u8 | f32>(p *T) T { @atomic.load(p) }' "E_TYPE_MISMATCH"
+expect_sema_err "atomic_generic_exact_u24" 'fn f<T u8 | u16 | u24>(p *T) T { @atomic.load(p) }' "E_TYPE_MISMATCH"
+expect_sema_err "atomic_generic_exact_u128" 'fn f<T u8 | u128>(p *T) T { @atomic.load(p) }' "E_TYPE_MISMATCH"
+expect_sema_err "atomic_generic_bool_fetch_add" 'fn f<T bool | u8>(p *mut T, v T) T { @atomic.fetch_add(p, v) }' "E_TYPE_MISMATCH"
+expect_sema_err "atomic_generic_sized_uint" 'fn f<const N usize>(p *u<N>) u<N> { @atomic.load(p) }' "E_TYPE_MISMATCH"
+expect_sema_err "atomic_generic_sized_float" 'fn f<const N usize>(p *f<N>) f<N> { @atomic.load(p) }' "E_TYPE_MISMATCH"
+expect_sema_err "exact_typeset_rejects_u128" '
+fn ld<T u8 | u16 | u32 | u64>(p *T) T { @atomic.load(p, relaxed) }
+fn main() u8 {
+	let x u128 = 1;
+	let _ = ld(&x);
+	0
+}
+' "E_GENERIC_CONSTRAINT"
+expect_sema_err "exact_typeset_rejects_i32" '
+fn ld<T u8 | u16 | u32 | u64>(p *T) T { @atomic.load(p, relaxed) }
+fn main() u8 {
+	let x i32 = 1;
+	let _ = ld(&x);
+	0
+}
+' "E_GENERIC_CONSTRAINT"
+expect_sema_err "exact_typeset_rejects_u24" '
+fn ld<T u8 | u16 | u32 | u64>(p *T) T { @atomic.load(p, relaxed) }
+fn main() u8 {
+	let x u<24> = 1;
+	let _ = ld(&x);
+	0
+}
+' "E_GENERIC_CONSTRAINT"
+expect_sema_err "exact_typeset_no_narrow_forward" '
+fn atomic_ld<U u8 | u16 | u32 | u64>(p *U) U { @atomic.load(p, relaxed) }
+fn bad<T u>(p *T) T { atomic_ld(p) }
+' "E_GENERIC_CONSTRAINT"
+expect_sema_err "exact_typeset_overlap_with_uint" '
+trait Tag { fn tag(self *Self) u8; }
+struct Box<T> { pub v T }
+impl<T u> Tag for Box<T> { fn tag(self *Self) u8 { let _ = self; 1 } }
+impl<T u8 | u16> Tag for Box<T> { fn tag(self *Self) u8 { let _ = self; 2 } }
+' "overlapping"
+
+cat > "$work_dir/atomic_generic_def_ok.sl" << 'EOF'
+pub struct Tmr<T u8 | u16 | u32 | u64> {
+	pub a T
+}
+
+impl<T u8 | u16 | u32 | u64> Tmr<T> {
+	pub fn write_m(self *mut Self, val T) {
+		@atomic.store(&self.a, val, relaxed);
+	}
+
+	pub fn read_m(self *Self) T {
+		@atomic.load(&self.a, relaxed)
+	}
+}
+
+pub fn write<T u8 | u16 | u32 | u64>(t *mut Tmr<T>, val T) {
+	@atomic.store(&t.a, val, relaxed);
+}
+
+pub fn read<T u8 | u16 | u32 | u64>(t *mut Tmr<T>) T {
+	@atomic.load(&t.a, relaxed)
+}
+
+pub fn all_ops_signed<T i8 | i16 | i32 | i64 | isize>(p *mut T, v T) T {
+	@atomic.store(p, v, release);
+	let _ = @atomic.swap(p, v, acq_rel);
+	let _ = @atomic.cas(p, v, 0, acq_rel, acquire);
+	let _ = @atomic.cas_weak(p, 0, v, seq_cst, relaxed);
+	let _ = @atomic.fetch_add(p, 1, relaxed);
+	let _ = @atomic.fetch_sub(p, 1);
+	let _ = @atomic.fetch_and(p, v);
+	let _ = @atomic.fetch_or(p, v);
+	let _ = @atomic.fetch_xor(p, v);
+	@atomic.load(p, acquire)
+}
+
+pub fn bool_or_int_ops<T bool | u8 | u32>(p *mut T, a T, b T) bool {
+	@atomic.store(p, a, release);
+	let _ = @atomic.fetch_xor(p, b, relaxed);
+	let cur = @atomic.load(p, acquire);
+	cur == a
+}
+
+pub fn load_sized_exact<T u<8> | u<16> | u<32> | u<64>>(p *T) T {
+	@atomic.load(p, relaxed)
+}
+
+fn accept_any_uint<U u>(x U) U {
+	x + 1
+}
+
+pub fn forward_to_uint<T u8 | u16 | u32 | u64>(x T) T {
+	accept_any_uint(x)
+}
+
+fn utag(x u8) u8 { let _ = x; 1 }
+fn utag(x u16) u8 { let _ = x; 2 }
+fn utag(x u32) u8 { let _ = x; 3 }
+fn utag(x u64) u8 { let _ = x; 4 }
+
+pub fn dispatch_exact<T u8 | u16 | u32 | u64>(x T) u8 {
+	utag(x)
+}
+
+trait Kind { fn kind(self *Self) u8; }
+struct Wrap<T> { pub v T }
+impl<T u8 | u16> Kind for Wrap<T> { fn kind(self *Self) u8 { let _ = self; 1 } }
+impl<T u32 | u64> Kind for Wrap<T> { fn kind(self *Self) u8 { let _ = self; 2 } }
+
+pub fn load_ptr<T>(p **T) *T {
+	@atomic.load(p, acquire)
+}
+EOF
+"$compiler" "$work_dir/atomic_generic_def_ok.sl" --build.compile-only "--build.output=$work_dir/atomic_generic_def_ok.o" --diag.warn-error --diag.color=never
 
 # pub mod name isolation across imports (no root-scope pollution by qualified modules)
 cat > "$work_dir/pub_mod_iso_a.sl" << 'EOF'

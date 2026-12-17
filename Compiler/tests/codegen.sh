@@ -984,6 +984,114 @@ EOF
 "$compiler" "$work_dir/atomic_builtins.sl" "$std_include" "--build.output=$work_dir/atomic_builtins_bin"
 "$work_dir/atomic_builtins_bin"
 
+# Generic atomic compiler builtins with exact type sets
+cat > "$work_dir/atomic_generic.sl" << 'EOF'
+pub struct Tmr<T u8 | u16 | u32 | u64> {
+	pub a T
+}
+
+impl<T u8 | u16 | u32 | u64> Tmr<T> {
+	pub fn write_m(self *mut Self, val T) {
+		@atomic.store(&self.a, val, relaxed);
+	}
+
+	pub fn read_m(self *Self) T {
+		@atomic.load(&self.a, relaxed)
+	}
+}
+
+pub fn write<T u8 | u16 | u32 | u64>(t *mut Tmr<T>, val T) {
+	@atomic.store(&t.a, val, relaxed);
+}
+
+pub fn read<T u8 | u16 | u32 | u64>(t *mut Tmr<T>) T {
+	@atomic.load(&t.a, relaxed)
+}
+
+fn exercise_int<T i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize>(
+	p *mut T,
+	init T,
+	delta T
+) T {
+	@atomic.store(p, init, release);
+	let old = @atomic.fetch_add(p, delta, acq_rel);
+	let cur = @atomic.load(p, acquire);
+	let _ = @atomic.cas(p, cur, old, acq_rel, acquire);
+	let _ = @atomic.swap(p, cur, seq_cst);
+	let _ = @atomic.fetch_sub(p, delta, relaxed);
+	let _ = @atomic.fetch_or(p, 1, relaxed);
+	let _ = @atomic.fetch_xor(p, 1, relaxed);
+	let _ = @atomic.fetch_and(p, init, relaxed);
+	@atomic.load(p, relaxed)
+}
+
+fn toggle_exact<T bool | u8 | u32>(p *mut T, init T, mask T) T {
+	@atomic.store(p, init, release);
+	let _ = @atomic.fetch_xor(p, mask, acq_rel);
+	@atomic.load(p, acquire)
+}
+
+fn store_load_sized<T u<8> | u<16> | u<32> | u<64>>(p *mut T, val T) T {
+	@atomic.store(p, val, release);
+	@atomic.load(p, acquire)
+}
+
+pub fn main() u8 {
+	let mut t8 Tmr<u8> = .{ a = 0 };
+	write(&t8, 0x2a);
+	if read(&t8) != 0x2a {
+		return 1;
+	}
+	t8.write_m(0x55);
+	if t8.read_m() != 0x55 {
+		return 2;
+	}
+
+	let mut t64 Tmr<u64> = .{ a = 0 };
+	write(&t64, 0x0123456789abcdef);
+	if read(&t64) != 0x0123456789abcdef {
+		return 3;
+	}
+	t64.write_m(0xfedcba9876543210);
+	if t64.read_m() != 0xfedcba9876543210 {
+		return 4;
+	}
+
+	let mut s32 i32 = 0;
+	if exercise_int(&s32, 100, 20) != 100 {
+		return 5;
+	}
+
+	let mut u16_val u16 = 0;
+	if exercise_int(&u16_val, 300, 12) != 300 {
+		return 6;
+	}
+
+	let mut usz usize = 0;
+	if exercise_int(&usz, 500, 25) != 500 {
+		return 7;
+	}
+
+	let mut b bool = false;
+	if !toggle_exact(&b, false, true) {
+		return 8;
+	}
+
+	let mut m32 u32 = 0;
+	if toggle_exact(&m32, 0x0f, 0x05) != 0x0a {
+		return 9;
+	}
+
+	let mut sz32 u<32> = 0;
+	if store_load_sized(&sz32, 0xdeadbeef) != 0xdeadbeef {
+		return 10;
+	}
+	0
+}
+EOF
+"$compiler" "$work_dir/atomic_generic.sl" "$std_include" "--build.output=$work_dir/atomic_generic_bin"
+"$work_dir/atomic_generic_bin"
+
 # Compile-time []u8 evaluation (.len, [i], [low..high]), const { ... } counter updates, and @diag.err in untaken const if
 cat > "$work_dir/comptime_str_and_block.sl" << 'EOF'
 import "std/str.sl";

@@ -828,22 +828,7 @@ impl SemaContext {
 		gp_a front.aosoa.GenericParamId,
 		gp_b front.aosoa.GenericParamId
 	) bool {
-		let tsa = a.gparam_type_set(gp_a);
-		let tsb = a.gparam_type_set(gp_b);
-		if tsa.len == 0 || tsb.len == 0 {
-			return true;
-		}
-		for let mut i usize = 0; i < (tsa.len cast usize); i += 1 {
-			let ma front.aosoa.TypeSetMemberId = .{ raw = a.span_get(tsa, i) };
-			let ka = a.tsm_kind(ma);
-			for let mut j usize = 0; j < (tsb.len cast usize); j += 1 {
-				let mb front.aosoa.TypeSetMemberId = .{ raw = a.span_get(tsb, j) };
-				if ka == a.tsm_kind(mb) {
-					return true;
-				}
-			}
-		}
-		false
+		middle.sema.generics.type_param.sets_overlap(a, gp_a, gp_b)
 	}
 
 	/// Conservative (bound-ignoring, order-independent) check for whether generic impl `ge`

@@ -867,9 +867,7 @@ impl Parser {
 				self.parsing_generic_arg = true;
 				self.generic_arg_nesting = 0;
 				let width_expr = self.parse_expr();
-				if self.at_binop(front.token.Op.Gt) {
-					self.consume();
-				} else {
+				if !self.consume_gt_close() {
 					self.report_expected("'>' closing bit width");
 				}
 				self.parsing_generic_arg = prev_parsing;
