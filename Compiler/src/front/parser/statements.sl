@@ -641,24 +641,6 @@ pub mod parse_stmt {
 			if p.accept(front.token.TokenKind.KwVolatile) {
 				p.aosoa.set_stmt_flag(s, front.aosoa.stmt_flag.ASM_VOLATILE, true);
 			}
-			if p.accept(front.token.TokenKind.LParen) {
-				if !p.at(front.token.TokenKind.StringLit) {
-					front.log.report(
-						p.diag,
-						front.log.Level.Error,
-						p.peek(0).loc,
-						"expected asm code string",
-						front.log.DiagCode.ParseExpectedToken
-					);
-					return s;
-				}
-				p.aosoa.set_stmt_asm_code(s, p.consume().text);
-				p.expect(front.token.TokenKind.RParen, "')'");
-				if expect_semicolon {
-					p.expect(front.token.TokenKind.Semicolon, "';'");
-				}
-				return s;
-			}
 			p.expect(front.token.TokenKind.LBrace, "'{'");
 			if !p.at(front.token.TokenKind.StringLit) {
 				front.log.report(

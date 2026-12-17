@@ -1281,7 +1281,7 @@ expect_sema_err "pure_read_global" 'let mut g i32 = 1; $fn.pure fn f() i32 { g }
 expect_sema_err "pure_write_param_ptr" '$fn.pure fn f(p *mut i32) { *p = 1; }' "cannot write to external or volatile memory in \$fn.pure function"
 expect_sema_err "pure_read_param_ptr" '$fn.pure fn f(p *i32) i32 { *p }' "cannot read external or volatile pointer in \$fn.pure function"
 expect_sema_err "pure_call_impure" 'fn imp() i32 { 1 } $fn.pure fn f() i32 { imp() }' "cannot call non-\$fn.pure function from \$fn.pure function"
-expect_sema_err "pure_asm" '$fn.pure fn f() { asm("nop"); }' "inline asm is not allowed in \$fn.pure functions"
+expect_sema_err "pure_asm" '$fn.pure fn f() { asm { "nop" }; }' "inline asm is not allowed in \$fn.pure functions"
 expect_sema_err "pure_atomic" '$fn.pure fn f(p *mut i32) i32 { @atomic.load(p, seq_cst) }' "atomic operations are not allowed in \$fn.pure functions"
 expect_sema_err "pure_fn_ptr_assign" 'fn imp() i32 { 1 } fn f() { let _p $fn.pure fn() i32 = imp; }' "E_TYPE_MISMATCH"
 

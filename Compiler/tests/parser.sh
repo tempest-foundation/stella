@@ -305,3 +305,27 @@ do
 		exit 1
 	fi
 done
+
+# 9. Inline `asm` only accepts brace syntax (`asm { ... }`), not parenthesized `asm("...")`
+cat > "$work_dir/asm_braces.sl" << 'EOF'
+fn f() {
+	asm{"nop"};
+	asm { "nop" };
+	asm volatile { "nop" };
+}
+EOF
+"$compiler" "$work_dir/asm_braces.sl" --emit.aosoa > "$work_dir/asm_braces.out"
+asm_count=$(grep -c 'Asm$' "$work_dir/asm_braces.out")
+if [ "$asm_count" -ne 3 ]; then
+	echo "expected 3 Asm statements, got $asm_count" >&2
+	exit 1
+fi
+
+for bad_asm in 'fn f() { asm("nop"); }' 'fn f() { asm volatile("nop"); }'; do
+	printf '%s\n' "$bad_asm" > "$work_dir/bad_asm.sl"
+	if "$compiler" "$work_dir/bad_asm.sl" --emit.aosoa --diag.color=never > "$work_dir/bad_asm.log" 2>&1; then
+		echo "expected '$bad_asm' to fail parsing" >&2
+		exit 1
+	fi
+	grep -Fq 'E_PARSE_EXPECTED_TOKEN' "$work_dir/bad_asm.log"
+done
